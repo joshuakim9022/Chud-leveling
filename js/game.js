@@ -9,6 +9,14 @@
 
 const GATE_RUN = {waveSec:30, waves:10, bossAt:300, maxSec:600};
 
+/* The arena is a fixed rectangle. Everything lives inside it, the camera is clamped to it, and the
+   walls are drawn, so what you can walk on is what you can see. (Before, the world was unbounded and
+   draw order was `depth = y`: walking up drove y below the floor's depth and everything vanished.)
+   Depth layers: floor -1000, wall -900, ground items 50, shadow 70, characters 100+y (y is always
+   0..ARENA.h now), projectiles 4000+, effects 5000, floating text 6000. */
+const ARENA = {w:1800, h:1800, wall:44};
+const zOf = y => 100 + y;
+
 /* in-run upgrades (pick 1 of 3 when the run level goes up) */
 const GATE_UPGRADES = [
   {id:'dmg',    icon:'🗡️', name:'Sharpened',    desc:'+20% damage',                      max:6, apply:p=>{ p.dmg*=1.2; }},
@@ -221,22 +229,32 @@ const GATE = (() => {
   function create(){
     sc = this; makeTextures(this);
     const cam = this.cameras.main;
-    R.bg = this.add.tileSprite(0, 0, this.scale.width, this.scale.height, 'tile').setOrigin(0).setScrollFactor(0).setDepth(-1000);
-    this.scale.on('resize', sz => { if (R && R.bg) R.bg.setSize(sz.width, sz.height); });
+    // arena: floor + walls, world/physics/camera bounds all agree
+    const W = ARENA.w, H = ARENA.h, wl = ARENA.wall;
+    R.bg = this.add.tileSprite(0, 0, W, H, 'tile').setOrigin(0).setDepth(-1000);
+    const wallG = this.add.graphics().setDepth(-900);
+    wallG.fillStyle(0x07041a, 1); wallG.fillRect(0, 0, W, wl); wallG.fillRect(0, H-wl, W, wl); wallG.fillRect(0, 0, wl, H); wallG.fillRect(W-wl, 0, wl, H);
+    wallG.lineStyle(4, 0x7b4bff, .9); wallG.strokeRect(wl, wl, W-2*wl, H-2*wl);
+    wallG.lineStyle(14, 0x7b4bff, .12); wallG.strokeRect(wl+7, wl+7, W-2*wl-14, H-2*wl-14);
+    R.bounds = {x:wl, y:wl+4, w:W-2*wl, h:H-2*wl-4};
+    this.physics.world.setBounds(R.bounds.x, R.bounds.y, R.bounds.w, R.bounds.h);
+    cam.setBounds(0, 0, W, H);
     // player
-    const pl = this.physics.add.sprite(0, 0, 'hero');
+    const pl = this.physics.add.sprite(W/2, H/2, 'hero');
     pl.setScale(66/pl.height); pl.setOrigin(.5, .9);
     pl.body.setSize(pl.width*.7, pl.height*.3).setOffset(pl.width*.15, pl.height*.62);
+    pl.setCollideWorldBounds(true);
     R.player = pl;
-    R.shadow = this.add.image(0, 0, 'shadow').setDepth(-10);
+    R.shadow = this.add.image(0, 0, 'shadow').setDepth(70);
     if (opts.aura) {
       R.aura = this.add.image(0,0,'ring').setBlendMode('ADD').setTint(opts.aura).setAlpha(.35).setScale(.55);
       this.tweens.add({targets:R.aura, scale:{from:.5, to:.62}, alpha:{from:.25, to:.45}, yoyo:true, repeat:-1, duration:700});
       R.auraFx = this.add.particles(0, 0, 'spark', {follow:pl, followOffset:{x:0,y:-26}, speed:{min:10,max:40}, lifespan:700, scale:{start:.8,end:0}, alpha:{start:.9,end:0}, frequency:90, tint:opts.aura, blendMode:'ADD'});
     }
     cam.startFollow(pl, true, .15, .15);
+    cam.centerOn(pl.x, pl.y);
     // groups
-    R.enemies  = this.physics.add.group({maxSize:220});
+    R.enemies  = this.physics.add.group({maxSize:220, collideWorldBounds:true});
     R.bullets  = this.physics.add.group({maxSize:160});
     R.ebullets = this.physics.add.group({maxSize:120});
     R.missiles = this.physics.add.group({maxSize:48});
@@ -267,10 +285,9 @@ const GATE = (() => {
     if (mx < -.1) pl.setFlipX(true); else if (mx > .1) pl.setFlipX(false);
     // walk bob
     const moving = ml > .1; pl.rotation = moving ? Math.sin(time/90)*.06 : 0;
-    pl.setDepth(pl.y); R.shadow.setPosition(pl.x, pl.y+2);
-    if (R.aura) R.aura.setPosition(pl.x, pl.y-26).setDepth(pl.y-1);
+    pl.setDepth(zOf(pl.y)); R.shadow.setPosition(pl.x, pl.y+2);
+    if (R.aura) R.aura.setPosition(pl.x, pl.y-26).setDepth(zOf(pl.y)-1);
     pl.setAlpha(time < R.invuln && Math.floor(time/80)%2 ? .55 : 1);
-    R.bg.tilePositionX = sc.cameras.main.scrollX; R.bg.tilePositionY = sc.cameras.main.scrollY;
     // regen
     if (R.hp < P.maxHp) R.hp = Math.min(P.maxHp, R.hp + P.regen*dt);
     // waves / boss / timeout
@@ -290,7 +307,7 @@ const GATE = (() => {
       else { vx = dx/d*sp; vy = dy/d*sp; }
       if (e.def.wobble) { const w = Math.sin(time/180 + e.seed)*sp*.8; vx += -dy/d*w; vy += dx/d*w; }
       if (e.kx || e.ky) { vx += e.kx; vy += e.ky; e.kx *= .86; e.ky *= .86; if (Math.abs(e.kx)+Math.abs(e.ky) < 4) e.kx = e.ky = 0; }
-      e.body.setVelocity(vx, vy); e.setFlipX(dx < 0); e.setDepth(e.y);
+      e.body.setVelocity(vx, vy); e.setFlipX(dx < 0); e.setDepth(zOf(e.y));
       if (d > 1400) e.disableBody(true, true);   // too far behind: recycle
     });
     updateBoss(time, dt);
@@ -303,12 +320,12 @@ const GATE = (() => {
       m.body.setVelocity(m.vx, m.vy);
       if (R.boss && R.boss.active && Phaser.Math.Distance.Between(m.x,m.y,R.boss.x,R.boss.y) < 46) { hitBoss(m.dmg); m.disableBody(true,true); } });
     // blades
-    if (R.blades.length) { const n = R.blades.length; R.blades.forEach((b,i) => { const a = time/260 + i/n*Math.PI*2; b.setPosition(pl.x + Math.cos(a)*74, pl.y - 22 + Math.sin(a)*74); b.rotation = a*2; b.setDepth(b.y);
+    if (R.blades.length) { const n = R.blades.length; R.blades.forEach((b,i) => { const a = time/260 + i/n*Math.PI*2; b.setPosition(pl.x + Math.cos(a)*74, pl.y - 22 + Math.sin(a)*74); b.rotation = a*2; b.setDepth(zOf(b.y));
       forEnemies(e => { if (time < (e.bladeCd||0)) return; if (Math.abs(e.x-b.x) < 22 && Math.abs(e.y-b.y) < 22) { e.bladeCd = time + 420; hitEnemy(e, P.dmg*.6, {kb:80, from:pl}); } });
       if (R.boss && R.boss.active && time > (R.boss.bladeCd||0) && Phaser.Math.Distance.Between(b.x,b.y,R.boss.x,R.boss.y) < 52) { R.boss.bladeCd = time + 420; hitBoss(P.dmg*.6); } }); }
     // allies
     R.allies.forEach((a,i) => { const n = R.allies.length, ang = time/1400 + i/n*Math.PI*2, tx = pl.x + Math.cos(ang)*58, ty = pl.y - 40 + Math.sin(ang)*30;
-      a.x += (tx-a.x)*.12; a.y += (ty-a.y)*.12; a.setDepth(a.y);
+      a.x += (tx-a.x)*.12; a.y += (ty-a.y)*.12; a.setDepth(zOf(a.y));
       if (time >= a.next) { const t = R.boss && R.boss.active && Phaser.Math.Distance.Between(a.x,a.y,R.boss.x,R.boss.y) < P.range ? R.boss : nearest(a.x, a.y, P.range*.9);
         if (t) { a.next = time + 1100; fire(t, a, true); } } });
     // pickups
@@ -333,14 +350,24 @@ const GATE = (() => {
       for (let i=0;i<batch;i++) spawnEnemy();
     }
   }
+  /* A point inside the arena, just off-screen if possible, and at least minDist from the player. */
+  function spawnPoint(minDist){
+    const b = R.bounds, pl = R.player, cam = sc.cameras.main, m = 24;
+    const rad = Math.hypot(cam.width, cam.height)/2/cam.zoom + 60;
+    const inside = (x, y) => x > b.x+m && x < b.x+b.w-m && y > b.y+m && y < b.y+b.h-m;
+    for (let i=0;i<12;i++) { const a = Math.random()*Math.PI*2, x = pl.x + Math.cos(a)*rad, y = pl.y + Math.sin(a)*rad; if (inside(x, y)) return {x, y}; }
+    // the player is hugging a wall or corner: take any arena point that is far enough away
+    for (let i=0;i<40;i++) { const x = rnd(b.x+m, b.x+b.w-m), y = rnd(b.y+m, b.y+b.h-m); if (Math.hypot(x-pl.x, y-pl.y) >= minDist) return {x, y}; }
+    return {x: pl.x < b.x+b.w/2 ? b.x+b.w-m : b.x+m, y: pl.y < b.y+b.h/2 ? b.y+b.h-m : b.y+m};
+  }
   function spawnEnemy(kind){
     if (R.enemies.countActive(true) >= 180) return;
     if (!kind) { const pool = Object.keys(GATE_ENEMIES).filter(k => GATE_ENEMIES[k].from <= R.wave); const w = pool.map(k => k==='brute' ? 1 : k==='hex' ? 2 : 4);
       let r = Math.random()*w.reduce((a,b)=>a+b,0); kind = pool[pool.length-1]; for (let i=0;i<pool.length;i++){ r -= w[i]; if (r <= 0){ kind = pool[i]; break; } } }
-    const def = GATE_ENEMIES[kind], cam = sc.cameras.main, rad = Math.hypot(cam.width, cam.height)/2 + 60, a = Math.random()*Math.PI*2;
-    const x = R.player.x + Math.cos(a)*rad, y = R.player.y + Math.sin(a)*rad;
+    const def = GATE_ENEMIES[kind], {x, y} = spawnPoint(260);
     const e = R.enemies.get(x, y, def.tex); if (!e) return;
     e.enableBody(true, x, y, true, true); e.setTexture(def.tex);
+    e.body.setCollideWorldBounds(true);
     const elite = R.wave >= 7 && Math.random() < .08 + .02*(R.wave-7);
     e.def = def; e.kind = kind; e.elite = elite; e.seed = Math.random()*10;
     e.maxHp = e.hp = def.hp * scaleHp() * (elite ? 3 : 1); e.dmg = def.dmg * scaleDmg() * (elite ? 1.4 : 1);
@@ -350,7 +377,8 @@ const GATE = (() => {
   }
   function spawnBoss(){
     R.bossSpawned = true;
-    const pl = R.player, b = sc.physics.add.sprite(pl.x, pl.y - 380, 'boss').setDepth(pl.y);
+    const pl = R.player, sp = spawnPoint(380), b = sc.physics.add.sprite(sp.x, sp.y, 'boss').setDepth(zOf(sp.y));
+    b.setCollideWorldBounds(true);
     b.maxHp = b.hp = 1200 * (1 + .4*(opts.gate-1)); b.dmg = 22 * (1 + .15*(opts.gate-1)); b.speed = 62 + 3*(opts.gate-1);
     b.body.setCircle(40, 15, 15); b.nextBurst = sc.time.now + 2500; b.nextCharge = sc.time.now + 6000; b.nextSummon = sc.time.now + 9000; b.state = 'chase';
     R.boss = b;
@@ -373,7 +401,7 @@ const GATE = (() => {
       b.body.setVelocity(b.cdx*520, b.cdy*520);
       if (time > b.chargeUntil) { b.state = 'chase'; b.nextCharge = time + 6500; }
     }
-    b.setFlipX(dx < 0); b.setDepth(b.y);
+    b.setFlipX(dx < 0); b.setDepth(zOf(b.y));
     if (time > (b.flashUntil||0) && b.state !== 'wind') b.clearTint();
   }
   function shootFrom(x, y, ux, uy, speed, dmg){
@@ -432,9 +460,9 @@ const GATE = (() => {
   function killEnemy(e){
     R.kills++;
     burst(e.x, e.y, e.kind==='slime' ? 0x3ddc63 : e.kind==='bat' ? 0x7b4bc4 : e.kind==='hex' ? 0xc77dff : 0xc0392b, 6);
-    const o = sc.add.image(e.x, e.y, 'orb').setDepth(10); o.val = e.def.xp * (e.elite ? 4 : 1); R.orbs.push(o);
+    const o = sc.add.image(e.x, e.y, 'orb').setDepth(50); o.val = e.def.xp * (e.elite ? 4 : 1); R.orbs.push(o);
     if (R.orbs.length > 120) { const old = R.orbs.shift(); gainXp(old.val); old.destroy(); }   // cap clutter: oldest orbs auto-collect
-    if (Math.random() < .015 + (e.elite ? .2 : 0)) { const h = sc.add.image(e.x+8, e.y, 'heart').setDepth(10); R.hearts.push(h); }
+    if (Math.random() < .015 + (e.elite ? .2 : 0)) { const h = sc.add.image(e.x+8, e.y, 'heart').setDepth(50); R.hearts.push(h); }
     e.disableBody(true, true);
   }
   function burst(x, y, color, n){
