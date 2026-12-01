@@ -106,3 +106,27 @@ const ACH = [
   {id:'bal',    icon:'⚖️', name:'Well-Rounded',       desc:'Get every stat to 15',                test:(s,T)=>STAT_KEYS.every(k=>T[k].total>=15)},
   {id:'faint',  icon:'💀', name:'Back From the Brink',desc:'Faint, then keep going',              test:s=>!!s.flags.fainted},
 ];
+
+/* ---- milestones: permanent unlocks from real-life logs ----
+   To add one: give it an id, a `progress` function returning [current, goal, unit],
+   and `grants` (ability / passive / spell ids the gate understands, see GATE_* in game.js). */
+const MILESTONES = [
+  {id:'sprint',    icon:'💨', name:'Sprint',        kind:'Ability', req:'Log your first 5K run',
+   desc:'Dash ability in the gate: a quick burst of speed with a moment of invincibility.',
+   progress:()=>[maxOf('run','km'), 5, 'km'], grants:{ability:'sprint'}},
+  {id:'irongrip',  icon:'✊', name:'Iron Grip',     kind:'Passive', req:'Log a 100 kg bench press',
+   desc:'+15% damage, and your hits knock enemies back.',
+   progress:()=>[bestLift('bench'), 100, 'kg'], grants:{passive:'irongrip'}},
+  {id:'arcane',    icon:'🔮', name:'Arcane School', kind:'Spell',   req:'Reach a 30-day study streak',
+   desc:'New spell school. Arcane Barrage fires a volley of homing missiles.',
+   progress:()=>[studyStreaks().best, 30, 'days'], grants:{spell:'arcane'}},
+  {id:'ironlungs', icon:'🫁', name:'Iron Lungs',    kind:'Passive', req:'Run 50 km in total',
+   desc:'+8% move speed in the gate.',
+   progress:()=>[sumOf('run','km'), 50, 'km'], grants:{passive:'ironlungs'}},
+  {id:'socialite', icon:'🤝', name:'Socialite',     kind:'Passive', req:'Log 10 social or networking events',
+   desc:'+1 ally companion fights with you in the gate.',
+   progress:()=>[logsOf('social').length, 10, 'events'], grants:{passive:'socialite'}},
+  {id:'zen',       icon:'🪷', name:'Still Mind',    kind:'Passive', req:'Meditate for 10 hours in total',
+   desc:'+5% crit chance in the gate.',
+   progress:()=>[sumOf('meditation','min')/60, 10, 'h'], grants:{passive:'zen'}},
+];

@@ -32,7 +32,8 @@ function closeModal(){
 function queueModal(fn){ if ($('modalBg').classList.contains('show')) modalQueue.push(fn); else fn(); }
 /* run after any state change: save, surface level-ups/achievements, redraw */
 function commit(){
-  checkAchievements(); save(); render();
+  checkMilestones(); checkAchievements(); save(); render();
+  while (pendingUnlocks.length) { const m = pendingUnlocks.shift(); setTimeout(()=>queueModal(()=>showUnlock(m)), 400); }
   if (pendingLevelUp) { const p = pendingLevelUp; pendingLevelUp = null; setTimeout(()=>queueModal(()=>showLevelUp(p.from, p.rank)), 350); }
   while (pendingToasts.length) { const [a,b] = pendingToasts.shift(); setTimeout(()=>{ toast(a,b); sfx.ach(); }, 500); }
 }
@@ -339,7 +340,14 @@ VIEWS.hero = function(){
         ${S.statPoints>0?`<span class="chip pts">✦ ${S.statPoints} point${S.statPoints>1?'s':''} to spend</span>`:''}</div>
       <div class="slegend"><span><i style="background:#3b4c78"></i>Level</span><span><i style="background:#8b5cff"></i>Points</span><span><i style="background:linear-gradient(90deg,#ff6b6b,#3ddc97,#4fb3ff)"></i>Real life</span><span><i style="background:#ffc94d"></i>Gear</span></div>
       ${statSheet(T, true)}
-      <div class="nums">
+    </section>
+    <section class="panel span2">
+      <div class="panel-h"><div><h3>Milestones</h3><div class="sub">Permanent unlocks earned in real life</div></div>
+        <span class="sub">${Object.keys(S.milestones).length}/${MILESTONES.length}</span></div>
+      <div class="mstones">${MILESTONES.map(milestoneCard).join('')}</div>
+    </section>
+    <section class="panel span2">
+      <div class="nums" style="margin-top:0">
         <div class="num"><b>${S.totalQuests}</b><span>Quests completed</span></div>
         <div class="num"><b>${S.logs.length}</b><span>Activities logged</span></div>
         <div class="num"><b>${S.totalXp}</b><span>Total EXP</span></div>
@@ -348,6 +356,32 @@ VIEWS.hero = function(){
     </section>
   </div>`;
 };
+
+function milestoneCard(m){
+  const got = S.milestones[m.id], p = milestoneProgress(m);
+  return `<div class="mstone ${got?'got':''}">
+    <div class="mico">${m.icon}</div>
+    <div class="mbody">
+      <div class="mtop"><b>${m.name}</b><span class="mkind k-${m.kind.toLowerCase()}">${m.kind}</span></div>
+      <div class="mreq">${got ? `Unlocked ${new Date(got).toLocaleDateString()}` : m.req}</div>
+      <div class="mbar"><i style="width:${got?100:p.pct*100}%"></i><span>${got ? 'UNLOCKED' : `${p.v} / ${p.goal} ${p.unit}`}</span></div>
+      <div class="mdesc">${m.desc}</div>
+    </div></div>`;
+}
+function showUnlock(m){
+  sfx.unlock();
+  const bits = Array.from({length:28}, (_,i)=>`<i style="--a:${i*360/28}deg;--d:${80+Math.random()*90}px;--c:${['#ffc94d','#4fb3ff','#b48cff','#3ddc97','#ff6b6b'][i%5]};animation-delay:${Math.random()*.15}s"></i>`).join('');
+  openModal(`<div class="unlock">
+    <div class="burst">${bits}</div>
+    <div class="uico">${m.icon}</div>
+    <div class="ulabel">Milestone unlocked</div>
+    <div class="uname">${m.name}</div>
+    <span class="mkind k-${m.kind.toLowerCase()}">${m.kind}</span>
+    <p>${m.desc}</p>
+    <p class="muted" style="font-size:12px">Earned by: ${m.req}</p>
+    <div class="mrow" style="justify-content:center"><button class="btn" data-act="close">Awesome</button></div>
+  </div>`);
+}
 
 /* ---------- shop ---------- */
 VIEWS.shop = function(){

@@ -29,7 +29,7 @@ function freshState(){
     statPoints:0,                  // unspent free points
     logs:[],                       // real-life activity logs
     profile:{bw:null},
-    totalQuests:0, rewardsClaimed:0, flags:{}, achievements:{},
+    totalQuests:0, rewardsClaimed:0, flags:{}, achievements:{}, milestones:{},
     history:{}, log:[], lastDay:dayKey(), sound:true,
     quests:[
       q('daily','Drink 8 glasses of water','easy','vit'),
@@ -115,6 +115,7 @@ const sfx = {
 const soft = x => x <= 30 ? x : 30 + (x-30)*0.5;   // diminishing returns past 30
 function logsOf(type){ return S.logs.filter(l => l.type === type); }
 function sumOf(type, k){ return logsOf(type).reduce((a,l) => a + (+l[k]||0), 0); }
+function maxOf(type, k){ return logsOf(type).reduce((a,l) => Math.max(a, +l[k]||0), 0); }
 function bestLift(lift){ return S.logs.filter(l=>l.type==='lift'&&l.lift===lift).reduce((a,l)=>Math.max(a,+l.kg||0),0); }
 function bodyweight(){ return S.profile.bw || (S.logs.filter(l=>l.type==='lift'&&l.bw).sort((a,b)=>b.t-a.t)[0]||{}).bw || null; }
 function studyStreaks(){
@@ -230,6 +231,20 @@ function checkAchievements(){
     }
   }
 }
+
+/* ---------- milestones ---------- */
+let pendingUnlocks = [];
+function milestoneProgress(m){ try { const [v,goal,unit] = m.progress(); return {v:Math.round(v*10)/10, goal, unit, pct:Math.min(1, v/goal)}; } catch(e){ return {v:0, goal:1, unit:'', pct:0}; } }
+function checkMilestones(){
+  for (const m of MILESTONES) {
+    if (S.milestones[m.id]) continue;               // unlocks are permanent, even if logs are deleted later
+    const p = milestoneProgress(m);
+    if (p.v >= p.goal) { S.milestones[m.id] = Date.now(); addLog(`Milestone unlocked: ${m.name}`, 'pos'); pendingUnlocks.push(m); }
+  }
+}
+/* everything the gate needs to know about unlocks */
+function unlocked(kind){ return MILESTONES.filter(m => S.milestones[m.id] && m.grants[kind]).map(m => m.grants[kind]); }
+function hasUnlock(id){ return MILESTONES.some(m => S.milestones[m.id] && Object.values(m.grants).includes(id)); }
 
 /* ---------- logs ---------- */
 function addRealLog(type, data){
