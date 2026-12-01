@@ -341,7 +341,7 @@ VIEWS.hero = function(){
   const bestStreak = Math.max(0, ...S.quests.map(q=>q.best||0));
   return `<div class="grid2 hero">
     <section class="panel herocard">
-      <div class="portrait"><img src="${heroImg()}" alt="Your character"></div>
+      <div class="paperdoll"><div class="stage"><img class="hero-img" src="${heroImg()}" alt="Your character"></div></div>
       <div class="heroinfo">
         <h2>${esc(S.name)}</h2>
         <div class="title">${pick(TITLES,S.level)} · Rank ${pick(RANKS,S.level)} · Level ${S.level}</div>

@@ -212,11 +212,17 @@ details.done-list summary{cursor:pointer; color:var(--muted); font-size:12px; pa
 .num small{font-size:13px; color:var(--muted); font-family:Inter,system-ui,sans-serif}
 
 /* ===== hero / character sheet ===== */
-.herocard{display:grid; grid-template-columns:minmax(140px,220px) 1fr; gap:16px; align-items:center;
-  background:radial-gradient(ellipse at 30% 40%, rgba(139,92,255,.22), transparent 60%), var(--panel)}
-.portrait{position:relative; display:flex; justify-content:center; align-items:flex-end; min-height:320px}
-.portrait::before{content:""; position:absolute; left:10%; right:10%; bottom:2%; height:14px; border-radius:50%; background:radial-gradient(rgba(139,92,255,.55), transparent 70%)}
-.portrait img{position:relative; max-height:420px; max-width:100%; filter:drop-shadow(0 0 14px rgba(139,92,255,.45))}
+.herocard{display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; gap:14px; text-align:center;
+  background:radial-gradient(ellipse at 50% 30%, rgba(139,92,255,.22), transparent 62%), var(--panel)}
+.paperdoll{display:flex; justify-content:center; align-items:center; gap:clamp(8px,2.5vw,18px); width:100%}
+/* The stage has the character art's exact aspect ratio (183x640), so the picture is never cropped or
+   stretched and gear layers (same box, same size) line up at any size. Its height comes from the room
+   left under the header and above the bottom nav, within sane limits. */
+.stage{position:relative; flex:none; aspect-ratio:183/640; height:var(--stage-h); --stage-h:clamp(280px, calc(100vh - 340px), 560px)}
+@supports (height:100svh){ .stage{--stage-h:clamp(280px, calc(100svh - 340px), 560px)} }
+.stage::before{content:""; position:absolute; left:-18%; right:-18%; bottom:-1%; height:5%; border-radius:50%; background:radial-gradient(rgba(139,92,255,.6), transparent 70%)}
+.stage .layer{position:absolute; inset:0; width:100%; height:100%; pointer-events:none}
+.stage img.hero-img{position:absolute; inset:0; width:100%; height:100%; object-fit:contain; object-position:50% 100%; filter:var(--hero-filter) drop-shadow(0 0 14px rgba(139,92,255,.45))}
 .heroinfo h2{font-size:28px} .heroinfo .title{color:var(--accent); font-family:Rajdhani,system-ui,sans-serif; font-weight:600; letter-spacing:.1em; text-transform:uppercase; font-size:13px; margin:2px 0 6px}
 .slegend{display:flex; flex-wrap:wrap; gap:10px; font-size:11px; color:var(--muted); margin-bottom:6px}
 .slegend i{display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px}
@@ -254,8 +260,6 @@ details.done-list summary{cursor:pointer; color:var(--muted); font-size:12px; pa
   .tab .dot{top:4px; right:calc(50% - 16px)}
   .toasts{bottom:calc(84px + env(safe-area-inset-bottom)) !important}
   .player{margin-bottom:14px}
-  .herocard{grid-template-columns:1fr; text-align:center}
-  .portrait{min-height:0} .portrait img{max-height:300px}
 }
 
 /* ===== milestones ===== */
@@ -290,7 +294,6 @@ details.done-list summary{cursor:pointer; color:var(--muted); font-size:12px; pa
 /* ===== shop ===== */
 :root{--hero-filter:brightness(1)}
 .avatar img{filter:var(--hero-filter)}
-.portrait img{filter:var(--hero-filter) drop-shadow(0 0 14px rgba(139,92,255,.45))}
 .subtabs{display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:12px}
 .subtabs button{padding:9px 6px; border-radius:9px; border:1px solid var(--line2); background:var(--bg); font-weight:700; font-family:Rajdhani,system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; font-size:13px}
 .subtabs button.on{border-color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, var(--bg)); color:var(--text)}
