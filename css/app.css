@@ -286,3 +286,31 @@ details.done-list summary{cursor:pointer; color:var(--muted); font-size:12px; pa
 .burst i{position:absolute; width:8px; height:8px; border-radius:2px; background:var(--c); animation:burst .9s ease-out forwards; opacity:0}
 @keyframes burst{0%{opacity:1; transform:rotate(var(--a)) translateY(0) scale(1)} 100%{opacity:0; transform:rotate(var(--a)) translateY(calc(-1*var(--d))) scale(.4)}}
 @keyframes pop{from{transform:scale(.2); opacity:0} to{transform:scale(1); opacity:1}}
+
+/* ===== shop ===== */
+:root{--hero-filter:brightness(1)}
+.avatar img{filter:var(--hero-filter)}
+.portrait img{filter:var(--hero-filter) drop-shadow(0 0 14px rgba(139,92,255,.45))}
+.subtabs{display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:12px}
+.subtabs button{padding:9px 6px; border-radius:9px; border:1px solid var(--line2); background:var(--bg); font-weight:700; font-family:Rajdhani,system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; font-size:13px}
+.subtabs button.on{border-color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, var(--bg)); color:var(--text)}
+.slh{font-family:Rajdhani,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; margin:14px 0 8px; font-size:15px} .slh .muted{text-transform:none; letter-spacing:0; font-family:Inter,system-ui,sans-serif; font-size:12px}
+.items{display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:8px}
+.item,.slot{display:grid; grid-template-columns:44px 1fr auto; gap:10px; align-items:center; padding:10px; border-radius:12px; background:var(--panel2); border:1px solid var(--line); border-left:3px solid var(--tc,var(--line2))}
+.item.eq{box-shadow:inset 0 0 0 1px var(--tc), 0 0 14px color-mix(in srgb, var(--tc) 30%, transparent)}
+.iico{width:44px; height:44px; border-radius:10px; display:grid; place-items:center; font-size:24px; background:#0a101d; border:1px solid color-mix(in srgb, var(--tc,#2a3d66) 50%, transparent)}
+.ibody{min-width:0} .ibody b,.slot b{font-size:13px}
+.itier{font-size:11px; color:var(--tc,var(--muted))}
+.istats{font-size:12px; font-weight:600; margin-top:2px; display:flex; flex-wrap:wrap; gap:6px}
+.iact{display:grid; justify-items:end; gap:4px; text-align:right}
+.iact .rc,.cos .rc{color:var(--gold); font-family:Rajdhani,system-ui,sans-serif; font-weight:700; font-size:16px}
+.iact s,.cos s{font-size:11px}
+.coss{display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:8px}
+.cos{display:grid; justify-items:center; gap:6px; padding:12px 8px; border-radius:12px; background:var(--panel2); border:1px solid var(--line); text-align:center; font-size:13px}
+.cos.on{border-color:var(--accent); box-shadow:0 0 12px color-mix(in srgb, var(--accent) 30%, transparent)}
+.cos .btn{width:100%}
+.swatch{display:block; width:46px; height:46px; border-radius:50%; border:1px solid var(--line2)}
+.cprev{height:64px; width:auto}
+.slots{display:grid; gap:8px}
+.slot{grid-template-columns:44px 1fr; cursor:pointer}
+.slot.empty{opacity:.6; border-left-color:var(--line2)}

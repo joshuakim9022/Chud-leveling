@@ -130,3 +130,57 @@ const MILESTONES = [
    desc:'+5% crit chance in the gate.',
    progress:()=>[sumOf('meditation','min')/60, 10, 'h'], grants:{passive:'zen'}},
 ];
+
+/* ---- shop: equipment (stat boosts) ----
+   Gear can add at most ~25% of a stat's total (see computeStats), so real life + levels stay the main source of power. */
+const SLOTS = {weapon:{name:'Weapon', icon:'🗡️'}, armor:{name:'Armor', icon:'🛡️'}, accessory:{name:'Accessory', icon:'💍'}};
+const TIERS = {1:{name:'Common',color:'#9aa7c7'}, 2:{name:'Uncommon',color:'#3ddc97'}, 3:{name:'Rare',color:'#4fb3ff'}, 4:{name:'Epic',color:'#b48cff'}, 5:{name:'Legendary',color:'#ffb43a'}};
+const ITEMS = [
+  {id:'w1', slot:'weapon', tier:1, icon:'🥊', name:'Training Gloves',      cost:80,   stats:{str:2}},
+  {id:'w2', slot:'weapon', tier:1, icon:'🪄', name:'Apprentice Wand',      cost:90,   stats:{int:2, foc:1}},
+  {id:'w3', slot:'weapon', tier:2, icon:'🤜', name:'Iron Knuckles',        cost:250,  stats:{str:4}},
+  {id:'w4', slot:'weapon', tier:2, icon:'📘', name:"Scholar's Tome",       cost:260,  stats:{int:4, foc:1}},
+  {id:'w5', slot:'weapon', tier:2, icon:'🏹', name:"Hunter's Bow",         cost:260,  stats:{foc:4, agi:1}},
+  {id:'w6', slot:'weapon', tier:3, icon:'🦾', name:'Steel Gauntlets',      cost:600,  stats:{str:7, vit:1}},
+  {id:'w7', slot:'weapon', tier:3, icon:'🔱', name:'Runed Staff',          cost:620,  stats:{int:7, foc:2}},
+  {id:'w8', slot:'weapon', tier:4, icon:'⚒️', name:'Titan Fists',          cost:1400, stats:{str:11, vit:2}},
+  {id:'w9', slot:'weapon', tier:4, icon:'🔮', name:'Archmage Orb',         cost:1450, stats:{int:11, foc:3}},
+  {id:'w10',slot:'weapon', tier:5, icon:'⚡', name:'Chud Breaker',         cost:3200, stats:{str:16, foc:4}},
+  {id:'a1', slot:'armor',  tier:1, icon:'🧥', name:'Hoodie of Comfort',    cost:80,   stats:{vit:2}},
+  {id:'a2', slot:'armor',  tier:1, icon:'🏃', name:'Track Jacket',         cost:100,  stats:{agi:2, vit:1}},
+  {id:'a3', slot:'armor',  tier:2, icon:'🦺', name:'Padded Vest',          cost:250,  stats:{vit:4}},
+  {id:'a4', slot:'armor',  tier:2, icon:'🥋', name:'Ninja Gi',             cost:270,  stats:{agi:4, foc:1}},
+  {id:'a5', slot:'armor',  tier:3, icon:'🛡️', name:'Iron Plate',           cost:600,  stats:{vit:7, str:1}},
+  {id:'a6', slot:'armor',  tier:3, icon:'🦇', name:'Shadow Cloak',         cost:620,  stats:{agi:7, foc:2}},
+  {id:'a7', slot:'armor',  tier:4, icon:'🐉', name:'Dragon Scale',         cost:1400, stats:{vit:11, agi:2}},
+  {id:'a8', slot:'armor',  tier:5, icon:'🏛️', name:'Aegis of Discipline',  cost:3200, stats:{vit:16, str:3}},
+  {id:'c1', slot:'accessory', tier:1, icon:'🪙', name:'Lucky Coin',          cost:80,   stats:{cha:2}},
+  {id:'c2', slot:'accessory', tier:1, icon:'⌚', name:'Smart Watch',         cost:100,  stats:{foc:2, agi:1}},
+  {id:'c3', slot:'accessory', tier:2, icon:'📿', name:'Friendship Bracelet', cost:250,  stats:{cha:4}},
+  {id:'c4', slot:'accessory', tier:2, icon:'🎧', name:'Focus Headphones',    cost:260,  stats:{foc:4, int:1}},
+  {id:'c5', slot:'accessory', tier:3, icon:'⛓️', name:'Gold Chain',          cost:600,  stats:{cha:7, vit:1}},
+  {id:'c6', slot:'accessory', tier:3, icon:'💨', name:'Ring of Haste',       cost:620,  stats:{agi:7}},
+  {id:'c7', slot:'accessory', tier:4, icon:'👑', name:'Crown of Influence',  cost:1400, stats:{cha:11, foc:2}},
+  {id:'c8', slot:'accessory', tier:5, icon:'☯️', name:'Amulet of Balance',   cost:3000, stats:{str:4, vit:4, int:4, agi:4, foc:4, cha:4}},
+];
+
+/* ---- shop: cosmetics (no stats) ----
+   outfit: recolors your flannel (pre-rendered assets/hero-*.png and hero-sprite-*.png); color: app accent theme; effect: aura in the gate + glow on the portrait */
+const COSMETICS = [
+  {id:'o_default', kind:'outfit', name:'Red Flannel',     icon:'🟥', cost:0,   img:''},
+  {id:'o_forest',  kind:'outfit', name:'Forest Flannel',  icon:'🟩', cost:150, img:'-forest'},
+  {id:'o_frost',   kind:'outfit', name:'Frost Flannel',   icon:'🟦', cost:150, img:'-frost'},
+  {id:'o_shadow',  kind:'outfit', name:'Shadow Flannel',  icon:'🟪', cost:250, img:'-shadow'},
+  {id:'o_gold',    kind:'outfit', name:'Golden Flannel',  icon:'🟨', cost:400, img:'-gold'},
+  {id:'c_azure',   kind:'color',  name:'Azure',        icon:'🔵', cost:0,   accent:'#4fb3ff', accent2:'#8b5cff'},
+  {id:'c_royal',   kind:'color',  name:'Royal',        icon:'🟣', cost:100, accent:'#b48cff', accent2:'#ff5ccf'},
+  {id:'c_ember',   kind:'color',  name:'Ember',        icon:'🟠', cost:100, accent:'#ff9f43', accent2:'#ff4d6d'},
+  {id:'c_toxic',   kind:'color',  name:'Toxic',        icon:'🟢', cost:150, accent:'#3ddc97', accent2:'#c6ff4d'},
+  {id:'c_gold',    kind:'color',  name:'Gilded',       icon:'🟡', cost:200, accent:'#ffc94d', accent2:'#ff9f43'},
+  {id:'e_none',    kind:'effect', name:'None',         icon:'⭕', cost:0,   color:null},
+  {id:'e_spark',   kind:'effect', name:'Sparkle Aura', icon:'✨', cost:300, color:0xfff3a0, glow:'#fff3a0'},
+  {id:'e_flame',   kind:'effect', name:'Flame Aura',   icon:'🔥', cost:450, color:0xff7a3d, glow:'#ff7a3d'},
+  {id:'e_volt',    kind:'effect', name:'Volt Aura',    icon:'⚡', cost:600, color:0x6fd6ff, glow:'#6fd6ff'},
+  {id:'e_void',    kind:'effect', name:'Void Aura',    icon:'🌑', cost:800, color:0xa36bff, glow:'#a36bff'},
+];
+const CHA_DISCOUNT_PER_POINT = 0.005, CHA_DISCOUNT_MAX = 0.30;   // 0.5% per CHA, max 30%

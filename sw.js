@@ -16,6 +16,8 @@ const APP_FILES = [
   './icons/favicon-32.png',
   './assets/hero.png',
   './assets/hero-sprite.png',
+  './assets/hero-forest.png', './assets/hero-frost.png', './assets/hero-shadow.png', './assets/hero-gold.png',
+  './assets/hero-sprite-forest.png', './assets/hero-sprite-frost.png', './assets/hero-sprite-shadow.png', './assets/hero-sprite-gold.png',
 ];
 
 self.addEventListener('install', e => {

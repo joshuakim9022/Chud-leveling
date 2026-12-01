@@ -99,6 +99,16 @@ const ACTIONS = {
   editReward(id){ openRewardForm(S.rewards.find(x=>x.id===id)); },
   addReward(){ openRewardForm(null); },
   logNew(type){ openLogForm(type); },
+  shopTab(id){ shopTab = id; render(); },
+  buyItem(id, el){
+    const it = itemById(id) || cosById(id), price = it ? priceOf(it.cost) : 0;
+    if (!buyItem(id)) return;
+    floatAt(el, `−${price} G`, '#ffc94d'); sfx.buy();
+    toast('Purchased', `${it.icon} ${it.name}${it.slot && S.equip[it.slot]===id ? ' (equipped)' : ''}`);
+    applyStyle(); commit();
+  },
+  equip(id){ if (equipItem(id)) { sfx.done(); applyStyle(); commit(); } },
+  gearSlot(slot){ shopTab = 'gear'; ACTIONS.tab('shop'); },
   logDel(id, el){
     if (!el.dataset.sure) { el.dataset.sure = 1; el.textContent = 'Delete?'; el.classList.add('sure'); setTimeout(()=>{ if (el.isConnected){ delete el.dataset.sure; el.textContent='✕'; el.classList.remove('sure'); } }, 2500); return; }
     deleteRealLog(id); commit();
@@ -156,7 +166,7 @@ function renderSoundBtn(){ $('soundBtn').textContent = S.sound ? '🔊' : '🔇'
 function renderPlayer(){
   const need = xpToNext(S.level), mhp = maxHpFor(S.level), streak = activeStreak(S);
   $('player').innerHTML = `
-    <div class="avatar" data-act="tab" data-id="hero"><img src="assets/hero.png" alt=""><span class="rbadge" title="Rank">${pick(RANKS,S.level)}</span></div>
+    <div class="avatar" data-act="tab" data-id="hero"><img src="${heroImg()}" alt=""><span class="rbadge" title="Rank">${pick(RANKS,S.level)}</span></div>
     <div style="min-width:0">
       <div class="pname">
         <h2 data-act="rename" title="Click to rename">${esc(S.name)}</h2>
@@ -328,7 +338,7 @@ VIEWS.hero = function(){
   const bestStreak = Math.max(0, ...S.quests.map(q=>q.best||0));
   return `<div class="grid2 hero">
     <section class="panel herocard">
-      <div class="portrait"><img src="assets/hero.png" alt="Your character"></div>
+      <div class="portrait"><img src="${heroImg()}" alt="Your character"></div>
       <div class="heroinfo">
         <h2>${esc(S.name)}</h2>
         <div class="title">${pick(TITLES,S.level)} · Rank ${pick(RANKS,S.level)} · Level ${S.level}</div>
@@ -341,6 +351,7 @@ VIEWS.hero = function(){
       <div class="slegend"><span><i style="background:#3b4c78"></i>Level</span><span><i style="background:#8b5cff"></i>Points</span><span><i style="background:linear-gradient(90deg,#ff6b6b,#3ddc97,#4fb3ff)"></i>Real life</span><span><i style="background:#ffc94d"></i>Gear</span></div>
       ${statSheet(T, true)}
     </section>
+    ${equipPanel(T)}
     <section class="panel span2">
       <div class="panel-h"><div><h3>Milestones</h3><div class="sub">Permanent unlocks earned in real life</div></div>
         <span class="sub">${Object.keys(S.milestones).length}/${MILESTONES.length}</span></div>
@@ -384,16 +395,68 @@ function showUnlock(m){
 }
 
 /* ---------- shop ---------- */
+let shopTab = 'gear';
+const statText = st => Object.entries(st).map(([k,v])=>`<span style="color:${STATS[k].color}">+${v} ${STATS[k].short}</span>`).join(' ');
+function priceTag(cost, T){
+  const p = priceOf(cost, T);
+  return p < cost ? `<span class="rc">🪙 ${p}</span> <s class="muted">${cost}</s>` : `<span class="rc">🪙 ${cost}</span>`;
+}
+function itemCard(it, T){
+  const owned = S.inventory.includes(it.id), eq = S.equip[it.slot]===it.id, p = priceOf(it.cost, T), tr = TIERS[it.tier];
+  return `<div class="item ${eq?'eq':''}" style="--tc:${tr.color}">
+    <div class="iico">${it.icon}</div>
+    <div class="ibody"><b>${it.name}</b><div class="itier">${tr.name} ${SLOTS[it.slot].name}</div><div class="istats">${statText(it.stats)}</div></div>
+    <div class="iact">${owned
+      ? `<button class="btn ${eq?'ghost':''}" data-act="equip" data-id="${it.id}">${eq?'Unequip':'Equip'}</button>`
+      : `<div>${priceTag(it.cost, T)}</div><button class="btn" data-act="buyItem" data-id="${it.id}" ${S.gold<p?'disabled':''}>Buy</button>`}</div>
+  </div>`;
+}
+function cosCard(c, T){
+  const owned = S.cosmetics.includes(c.id), on = S.style[c.kind]===c.id, p = priceOf(c.cost, T);
+  const sw = c.kind==='color' ? `<i class="swatch" style="background:linear-gradient(135deg,${c.accent},${c.accent2})"></i>`
+    : c.kind==='outfit' ? `<img class="cprev" src="assets/hero${c.img}.png" alt="" loading="lazy">`
+    : `<i class="swatch" style="background:radial-gradient(circle, ${c.glow||'#333'} 0%, transparent 70%)"></i>`;
+  return `<div class="cos ${on?'on':''}">${sw}<b>${c.icon} ${c.name}</b>
+    ${owned ? `<button class="btn ${on?'ghost':''}" data-act="equip" data-id="${c.id}" ${on?'disabled':''}>${on?'Active':'Use'}</button>`
+      : `<div>${priceTag(c.cost, T)}</div><button class="btn" data-act="buyItem" data-id="${c.id}" ${S.gold<p?'disabled':''}>Buy</button>`}</div>`;
+}
 VIEWS.shop = function(){
-  const items = S.rewards.map(r=>`<div class="reward">
+  const T = computeStats(), disc = chaDiscount(T);
+  const sub = [['gear','Equipment'],['cos','Cosmetics'],['rewards','Rewards']].map(([k,l])=>`<button class="${shopTab===k?'on':''}" data-act="shopTab" data-id="${k}">${l}</button>`).join('');
+  let body = '';
+  if (shopTab==='gear') {
+    body = Object.keys(SLOTS).map(slot=>`<h4 class="slh">${SLOTS[slot].icon} ${SLOTS[slot].name}s</h4>
+      <div class="items">${ITEMS.filter(i=>i.slot===slot).map(i=>itemCard(i,T)).join('')}</div>`).join('')
+      + `<p class="muted" style="font-size:12px">Gear can add at most 25% of a stat's total. Past the cap it stops helping, so real life and levels stay your main source of power.</p>`;
+  } else if (shopTab==='cos') {
+    body = [['outfit','Outfits','Recolor your character'],['color','Colors','App accent theme'],['effect','Effects','Aura in the gate']].map(([k,l,d])=>`<h4 class="slh">${l} <span class="muted">· ${d}</span></h4>
+      <div class="coss">${COSMETICS.filter(c=>c.kind===k).map(c=>cosCard(c,T)).join('')}</div>`).join('');
+  } else {
+    body = `<div class="panel-h" style="margin-top:4px"><div class="sub">Treats you set yourself (no discount).</div><button class="btn" data-act="addReward">＋ New</button></div>
+      <div class="shopgrid">${S.rewards.map(r=>`<div class="reward">
       <div class="rt">${esc(r.title)}</div><div class="rc">🪙 ${r.cost}</div>
       <div class="row"><button class="btn" data-act="buy" data-id="${r.id}" ${S.gold<r.cost?'disabled':''}>Claim</button>
-      <button class="btn ghost" data-act="editReward" data-id="${r.id}" title="Edit">✎</button></div></div>`).join('');
+      <button class="btn ghost" data-act="editReward" data-id="${r.id}" title="Edit">✎</button></div></div>`).join('') || '<div class="empty">No rewards yet.</div>'}</div>`;
+  }
   return `<section class="panel">
-    <div class="panel-h"><div><h3>Real-life rewards</h3><div class="sub">Treats you set yourself. You have <b style="color:var(--gold)">🪙 ${S.gold}</b></div></div>
-    <button class="btn" data-act="addReward">＋ New</button></div>
-    <div class="shopgrid">${items || '<div class="empty">No rewards yet.</div>'}</div></section>`;
+    <div class="panel-h"><div><h3>Shop</h3><div class="sub">You have <b style="color:var(--gold)">🪙 ${S.gold}</b>${disc>0?` · <span style="color:${STATS.cha.color}">🗣️ Charisma discount ${Math.round(disc*100)}%</span>`:''}</div></div></div>
+    <div class="subtabs">${sub}</div>
+    ${body}</section>`;
 };
+const heroImg = () => `assets/hero${styleOf('outfit').img||''}.png`;
+function applyStyle(){
+  const c = styleOf('color'), o = styleOf('outfit'), e = styleOf('effect'), r = document.documentElement.style;
+  r.setProperty('--accent', c.accent); r.setProperty('--accent2', c.accent2);
+  r.setProperty('--hero-filter', [e.glow?`drop-shadow(0 0 10px ${e.glow})`:''].filter(Boolean).join(' ') || 'brightness(1)');
+}
+function equipPanel(T){
+  return `<section class="panel">
+    <div class="panel-h"><div><h3>Equipment</h3><div class="sub">Gear adds up to 25% of a stat</div></div><button class="btn ghost" data-act="tab" data-id="shop">Shop</button></div>
+    <div class="slots">${Object.keys(SLOTS).map(slot=>{ const it = itemById(S.equip[slot]);
+      return `<div class="slot ${it?'':'empty'}" ${it?`style="--tc:${TIERS[it.tier].color}"`:''} data-act="gearSlot" data-id="${slot}">
+        <div class="iico">${it?it.icon:SLOTS[slot].icon}</div><div><b>${it?it.name:'Empty'}</b><div class="itier">${SLOTS[slot].name}</div>${it?`<div class="istats">${statText(it.stats)}</div>`:''}</div></div>`; }).join('')}</div>
+  </section>`;
+}
 
 /* ---------- journal ---------- */
 function heatmap(){
@@ -505,11 +568,11 @@ function openSettings(){
   $('sImport').onclick = ()=>$('sFile').click();
   $('sFile').onchange = e=>{
     const file = e.target.files[0]; if (!file) return;
-    file.text().then(t=>{ const d = JSON.parse(t); if (!d || !Array.isArray(d.quests)) throw 0; S = migrate(d); save(); closeModal(); render(); renderSoundBtn(); toast('Save imported', `Welcome back, ${S.name}`); })
+    file.text().then(t=>{ const d = JSON.parse(t); if (!d || !Array.isArray(d.quests)) throw 0; S = migrate(d); save(); closeModal(); applyStyle(); render(); renderSoundBtn(); toast('Save imported', `Welcome back, ${S.name}`); })
       .catch(()=>toast('Import failed','That file is not a CHUD Leveling save.'));
   };
   const rs = $('sReset');
-  rs.onclick = ()=>{ if (rs.dataset.sure){ S = freshState(); save(); closeModal(); render(); renderSoundBtn(); } else { rs.dataset.sure=1; rs.textContent='Click again to wipe all progress'; } };
+  rs.onclick = ()=>{ if (rs.dataset.sure){ S = freshState(); save(); closeModal(); applyStyle(); render(); renderSoundBtn(); } else { rs.dataset.sure=1; rs.textContent='Click again to wipe all progress'; } };
 }
 function showLevelUp(oldLevel, oldRank){
   const newRank = pick(RANKS,S.level), newTitle = pick(TITLES,S.level), oldTitle = pick(TITLES,oldLevel), gained = S.level - oldLevel;
@@ -569,6 +632,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 
 /* ---------- boot ---------- */
 load();
+applyStyle();
 renderSoundBtn();
 updateInstallBtn();
 render();

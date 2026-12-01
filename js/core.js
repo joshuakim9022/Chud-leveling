@@ -30,6 +30,8 @@ function freshState(){
     logs:[],                       // real-life activity logs
     profile:{bw:null},
     totalQuests:0, rewardsClaimed:0, flags:{}, achievements:{}, milestones:{},
+    inventory:[], equip:{weapon:null, armor:null, accessory:null},
+    cosmetics:['o_default','c_azure','e_none'], style:{outfit:'o_default', color:'c_azure', effect:'e_none'},
     history:{}, log:[], lastDay:dayKey(), sound:true,
     quests:[
       q('daily','Drink 8 glasses of water','easy','vit'),
@@ -72,6 +74,8 @@ function migrate(d){
   for (const k in f) if (d[k] === undefined) d[k] = f[k];
   for (const k of ['statXp','alloc']) d[k] = Object.assign(zeroStats(), d[k]);
   d.profile = Object.assign({bw:null}, d.profile);
+  d.equip = Object.assign({weapon:null, armor:null, accessory:null}, d.equip);
+  d.style = Object.assign({outfit:'o_default', color:'c_azure', effect:'e_none'}, d.style);
   d.flags = d.flags || {};
   return d;
 }
@@ -154,8 +158,38 @@ function realLifeParts(){
   for (const k of STAT_KEYS) { const t = statLevel(S.statXp[k]||0) - 1; if (t > 0) p[k].push({label:`Quest training`, value:t}); }
   return p;
 }
-/* gear bonus hook (filled in by the shop phase) */
-function gearRaw(){ return zeroStats(); }
+/* ---------- shop: equipment + cosmetics ---------- */
+const itemById = id => ITEMS.find(i => i.id === id);
+const cosById  = id => COSMETICS.find(c => c.id === id);
+function gearRaw(){
+  const g = zeroStats();
+  for (const slot in S.equip) { const it = itemById(S.equip[slot]); if (it) for (const k in it.stats) g[k] += it.stats[k]; }
+  return g;
+}
+function chaDiscount(T){ return Math.min(CHA_DISCOUNT_MAX, (T || computeStats()).cha.total * CHA_DISCOUNT_PER_POINT); }
+function priceOf(cost, T){ return Math.max(0, Math.round(cost * (1 - chaDiscount(T)))); }
+function buyItem(id){
+  const it = itemById(id) || cosById(id); if (!it) return false;
+  const isCos = !!cosById(id), owned = isCos ? S.cosmetics.includes(id) : S.inventory.includes(id);
+  const price = priceOf(it.cost); if (owned || S.gold < price) return false;
+  S.gold -= price;
+  if (isCos) { S.cosmetics.push(id); S.style[it.kind] = id; }
+  else { S.inventory.push(id); if (!S.equip[it.slot]) S.equip[it.slot] = id; }
+  addLog(`Bought ${it.name}  −${price} G`, '');
+  return true;
+}
+function equipItem(id){
+  const it = itemById(id); if (it && S.inventory.includes(id)) { S.equip[it.slot] = S.equip[it.slot]===id ? null : id; return true; }
+  const c = cosById(id); if (c && S.cosmetics.includes(id)) { S.style[c.kind] = id; return true; }
+  return false;
+}
+/* loot from gate runs: an unowned item near the given tier, or null */
+function rollLoot(tier){
+  const pool = ITEMS.filter(i => !S.inventory.includes(i.id) && i.tier <= tier && i.tier >= tier-1);
+  const any = pool.length ? pool : ITEMS.filter(i => !S.inventory.includes(i.id) && i.tier <= tier);
+  return any.length ? any[Math.floor(Math.random()*any.length)] : null;
+}
+const styleOf = kind => cosById(S.style[kind]) || COSMETICS.find(c => c.kind===kind && c.cost===0);
 /* Total = level stats + allocated points + real-life bonuses + equipment (gear capped at 25% of the total) */
 function computeStats(){
   const parts = realLifeParts(), gr = gearRaw(), T = {};
