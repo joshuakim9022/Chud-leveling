@@ -107,7 +107,7 @@ const ACTIONS = {
     toast('Purchased', `${it.icon} ${it.name}${it.slot && S.equip[it.slot]===id ? ' (equipped)' : ''}`);
     applyStyle(); commit();
   },
-  equip(id){ if (equipItem(id)) { sfx.done(); applyStyle(); commit(); } },
+  equip(id){ if (equipItem(id)) { sfx.equip(); applyStyle(); commit(); } },
   gearSlot(slot){ shopTab = 'gear'; ACTIONS.tab('shop'); },
   enterGate(){ startGate(false); },
   logDel(id, el){
@@ -117,10 +117,10 @@ const ACTIONS = {
   spend(k, el){
     if (S.statPoints <= 0 || !STATS[k]) return;
     S.statPoints--; S.alloc[k] = (S.alloc[k]||0) + 1;
-    floatAt(el, `+1 ${STATS[k].short}`, STATS[k].color); sfx.done();
+    floatAt(el, `+1 ${STATS[k].short}`, STATS[k].color); sfx.stat();
     commit();
   },
-  sound(){ S.sound=!S.sound; save(); renderSoundBtn(); if(S.sound) sfx.done(); },
+  sound(){ AUDIO.toggleMute(); S.sound = !AUDIO.muted; save(); renderSoundBtn(); if (!AUDIO.muted) sfx.done(); },
   settings(){ openSettings(); },
   rename(){ openSettings(); },
   close(){ closeModal(); },
@@ -140,6 +140,8 @@ const ACTIONS = {
   },
 };
 
+// a soft tick on every button press (pointerdown so it feels instant); abilities in the gate stop propagation and skip this
+document.addEventListener('pointerdown', e=>{ if (e.target.closest('button, [data-act]')) sfx.tap(); }, {passive:true});
 document.addEventListener('click', e=>{
   const el = e.target.closest('[data-act]'); if (!el) return;
   const fn = ACTIONS[el.dataset.act]; if (fn) fn(el.dataset.id, el, e);
@@ -163,7 +165,7 @@ function render(){
   renderPlayer(); renderTabs();
   $('view').innerHTML = (VIEWS[tab] || VIEWS.quests)();
 }
-function renderSoundBtn(){ $('soundBtn').textContent = S.sound ? '🔊' : '🔇'; }
+function renderSoundBtn(){ $('soundBtn').textContent = AUDIO.muted ? '🔇' : '🔊'; }
 function renderPlayer(){
   const need = xpToNext(S.level), mhp = maxHpFor(S.level), streak = activeStreak(S);
   $('player').innerHTML = `
@@ -524,7 +526,7 @@ function startGate(force){
   S.gate.lastRun = dayKey(); S.gate.runs++; save();   // one gate per day, even if the run is abandoned
   const aura = styleOf('effect');
   GATE.start({T:computeStats(), gate:S.gate.num, unlocks:gateUnlocks(), outfit:styleOf('outfit').img, aura:aura.color||null,
-    onEnd:gateRewards, onClose:()=>{ applyStyle(); commit(); }});
+    onEnd:gateRewards, onClose:()=>{ applyStyle(); renderSoundBtn(); commit(); }});
 }
 
 /* ---------- journal ---------- */
@@ -617,6 +619,9 @@ function openRewardForm(r){
 function openSettings(){
   openModal(`<h3>Settings</h3>
     <div class="field"><label>Your name</label><input id="sName" value="${esc(S.name)}" maxlength="30"></div>
+    <div class="field"><label>Sound</label>
+      <div class="volrow"><button class="btn ghost" id="sMute"></button>
+        <input type="range" id="sVol" min="0" max="100" step="1" aria-label="Master volume"><span id="sVolT"></span></div></div>
     <div class="field"><label>Backup</label><div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn ghost" id="sExport">Export save</button>
       <button class="btn ghost" id="sImport">Import save</button>
@@ -629,6 +634,12 @@ function openSettings(){
       <li>Your save lives on this device. Export it now and then.</li></ul></div>
     <div class="mrow"><button class="btn danger" id="sReset">Reset everything</button><span class="spacer"></span>
       <button class="btn ghost" data-act="close">Close</button><button class="btn" id="sSave">Save</button></div>`);
+  // sound settings apply (and persist) immediately, no need to press Save
+  const paintSound = () => { $('sMute').textContent = AUDIO.muted ? '🔇 Muted' : '🔊 On'; $('sVol').value = Math.round(AUDIO.vol*100); $('sVolT').textContent = Math.round(AUDIO.vol*100)+'%'; renderSoundBtn(); };
+  paintSound();
+  $('sMute').onclick = ()=>{ AUDIO.toggleMute(); S.sound = !AUDIO.muted; save(); paintSound(); if (!AUDIO.muted) sfx.done(); };
+  $('sVol').oninput = e=>{ AUDIO.setVol(e.target.value/100); if (AUDIO.muted && +e.target.value > 0) { AUDIO.setMuted(false); S.sound = true; save(); } paintSound(); };
+  $('sVol').onchange = ()=> sfx.done();      // a preview blip when you let go
   $('sSave').onclick = ()=>{ S.name = $('sName').value.trim() || 'Player'; save(); closeModal(); render(); };
   $('sExport').onclick = ()=>{
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));
@@ -661,7 +672,7 @@ function showLevelUp(oldLevel, oldRank){
     </div>`, S.statPoints>0);
     $('modal').querySelectorAll('[data-lv]').forEach(b=>b.onclick=()=>{
       const k = b.dataset.lv; if (S.statPoints<=0) return;
-      S.statPoints--; S.alloc[k]++; sfx.done(); save(); render(); draw();
+      S.statPoints--; S.alloc[k]++; sfx.stat(); save(); render(); draw();
     });
   };
   draw();
@@ -701,6 +712,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 
 /* ---------- boot ---------- */
 load();
+AUDIO.adoptLegacy(S.sound);
 applyStyle();
 renderSoundBtn();
 updateInstallBtn();

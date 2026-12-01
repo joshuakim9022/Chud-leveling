@@ -7,6 +7,7 @@ const APP_FILES = [
   './manifest.webmanifest',
   './css/app.css',
   './js/data.js',
+  './js/audio.js',
   './js/core.js',
   './js/game.js',
   './js/ui.js',

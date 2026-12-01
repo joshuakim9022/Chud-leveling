@@ -172,6 +172,7 @@ const GATE = (() => {
     if (id === 'sprint') dash();
   }
   function spellShock(){
+    sfx.spell();
     const pl = R.player, radius = 150 + Math.min(150, opts.T.int.total*1.5), dmg = P.spellDmg*P.spellPower;
     const ring = sc.add.image(pl.x, pl.y, 'ring').setDepth(5000).setBlendMode('ADD').setScale(.1).setTint(0x9fd4ff);
     sc.tweens.add({targets:ring, scale:radius/64, alpha:{from:1,to:0}, duration:380, onComplete:()=>ring.destroy()});
@@ -180,6 +181,7 @@ const GATE = (() => {
     if (R.boss && R.boss.active) { const d = Phaser.Math.Distance.Between(pl.x,pl.y,R.boss.x,R.boss.y); if (d < radius + 40) hitBoss(dmg); }
   }
   function spellArcane(){
+    sfx.arcane();
     const n = 8, dmg = (10 + opts.T.int.total*0.9)*P.spellPower;
     for (let i=0;i<n;i++) {
       const m = R.missiles.get(R.player.x, R.player.y, 'missile'); if (!m) break;
@@ -188,6 +190,7 @@ const GATE = (() => {
     }
   }
   function dash(){
+    sfx.dash();
     let dx = R.moveX, dy = R.moveY; if (!dx && !dy) { dx = R.player.flipX ? -1 : 1; dy = 0; }
     const d = Math.hypot(dx,dy); R.dash = {vx:dx/d*P.speed*3.4, vy:dy/d*P.speed*3.4, until:now()+200};
     R.invuln = Math.max(R.invuln, now()+380);
@@ -332,8 +335,8 @@ const GATE = (() => {
     const pr = P.pickup;
     for (let i = R.orbs.length-1; i >= 0; i--) { const o = R.orbs[i], dx = pl.x-o.x, dy = (pl.y-20)-o.y, d = Math.hypot(dx,dy);
       if (d < pr || o.pull) { o.pull = true; const s = Math.max(260, 700 - d); o.x += dx/d*s*dt; o.y += dy/d*s*dt; }
-      if (d < 18) { gainXp(o.val); o.destroy(); R.orbs.splice(i,1); } }
-    for (let i = R.hearts.length-1; i >= 0; i--) { const h = R.hearts[i]; if (Phaser.Math.Distance.Between(pl.x, pl.y-20, h.x, h.y) < 30) { heal(P.maxHp*.2); floatText(h.x, h.y, '+HP', '#ff8fa3'); h.destroy(); R.hearts.splice(i,1); } }
+      if (d < 18) { sfx.orb(); gainXp(o.val); o.destroy(); R.orbs.splice(i,1); } }
+    for (let i = R.hearts.length-1; i >= 0; i--) { const h = R.hearts[i]; if (Phaser.Math.Distance.Between(pl.x, pl.y-20, h.x, h.y) < 30) { heal(P.maxHp*.2); sfx.heart(); floatText(h.x, h.y, '+HP', '#ff8fa3'); h.destroy(); R.hearts.splice(i,1); } }
     hud(time);
   }
 
@@ -376,7 +379,7 @@ const GATE = (() => {
     e.body.setCircle(def.r, e.width/2 - def.r, e.height/2 - def.r);
   }
   function spawnBoss(){
-    R.bossSpawned = true;
+    R.bossSpawned = true; sfx.bossIn();
     const pl = R.player, sp = spawnPoint(380), b = sc.physics.add.sprite(sp.x, sp.y, 'boss').setDepth(zOf(sp.y));
     b.setCollideWorldBounds(true);
     b.maxHp = b.hp = 1200 * (1 + .4*(opts.gate-1)); b.dmg = 22 * (1 + .15*(opts.gate-1)); b.speed = 62 + 3*(opts.gate-1);
@@ -420,6 +423,7 @@ const GATE = (() => {
     return best;
   }
   function fire(t, src, ally){
+    if (ally) sfx.shoot({vol:.45, rate:1.35}); else sfx.shoot();
     const sx = src ? src.x : R.player.x, sy = src ? src.y : R.player.y - 30;
     const base = Math.atan2(t.y - sy, t.x - sx), n = ally ? 1 : P.shots;
     for (let i=0;i<n;i++) {
@@ -445,6 +449,7 @@ const GATE = (() => {
   }
   function hitEnemy(e, dmg, o={}){
     e.hp -= dmg;
+    if (o.crit) sfx.crit(); else if (e.hp > 0) sfx.ehit();
     if (o.from && o.kb) { const a = Math.atan2(e.y - o.from.y, e.x - o.from.x), k = o.kb * (e.kind==='brute' ? .4 : 1) * (e.elite ? .6 : 1); e.kx += Math.cos(a)*k; e.ky += Math.sin(a)*k; }
     e.setTintFill(0xffffff); sc.time.delayedCall(60, () => { if (e.active) { e.clearTint(); if (e.baseTint) e.setTint(e.baseTint); } });
     if (o.crit || o.spell || dmg >= 40) floatText(e.x, e.y-14, Math.round(dmg), o.crit ? '#ffd166' : o.spell ? '#c9a9ff' : '#ffffff', o.crit);
@@ -453,12 +458,13 @@ const GATE = (() => {
   function hitBoss(dmg, crit){
     const b = R.boss; if (!b || !b.active) return;
     b.hp -= dmg; R.bossDmg += dmg;
+    if (crit) sfx.crit(); else sfx.ehit({vol:1.2, rate:.7});
     b.setTintFill(0xffffff); b.flashUntil = sc.time.now + 60;
     floatText(b.x + rnd(-20,20), b.y - 50, Math.round(dmg), crit ? '#ffd166' : '#ffffff', crit);
-    if (b.hp <= 0) { b.disableBody(true, true); burst(b.x, b.y, 0xffc94d, 40); sc.cameras.main.shake(500, .01); R.kills++; finish(true, 'The Gatekeeper has fallen!'); }
+    if (b.hp <= 0) { sfx.bossDie(); b.disableBody(true, true); burst(b.x, b.y, 0xffc94d, 40); sc.cameras.main.shake(500, .01); R.kills++; finish(true, 'The Gatekeeper has fallen!'); }
   }
   function killEnemy(e){
-    R.kills++;
+    R.kills++; sfx.edie();
     burst(e.x, e.y, e.kind==='slime' ? 0x3ddc63 : e.kind==='bat' ? 0x7b4bc4 : e.kind==='hex' ? 0xc77dff : 0xc0392b, 6);
     const o = sc.add.image(e.x, e.y, 'orb').setDepth(50); o.val = e.def.xp * (e.elite ? 4 : 1); R.orbs.push(o);
     if (R.orbs.length > 120) { const old = R.orbs.shift(); gainXp(old.val); old.destroy(); }   // cap clutter: oldest orbs auto-collect
@@ -478,8 +484,8 @@ const GATE = (() => {
   }
   function hurtPlayer(dmg){
     const t = sc.time.now; if (t < R.invuln || R.over) return;
-    if (Math.random() < P.dodge) { R.invuln = t + 300; floatText(R.player.x, R.player.y-70, 'DODGE', '#2ee6d6'); return; }
-    R.hp -= dmg; R.invuln = t + 500; R.dmgTaken += dmg;
+    if (Math.random() < P.dodge) { R.invuln = t + 300; sfx.dodge(); floatText(R.player.x, R.player.y-70, 'DODGE', '#2ee6d6'); return; }
+    R.hp -= dmg; R.invuln = t + 500; R.dmgTaken += dmg; sfx.phurt();
     R.player.setTint(0xff6680); sc.time.delayedCall(120, () => R && R.player.clearTint());
     sc.cameras.main.shake(90, .003);
     if (R.hp <= 0) { R.hp = 0; finish(false, 'You were defeated.'); }
@@ -487,7 +493,7 @@ const GATE = (() => {
   function heal(n){ R.hp = Math.min(P.maxHp, R.hp + n); }
   function gainXp(v){
     R.xp += v;
-    while (R.xp >= R.need) { R.xp -= R.need; R.lvl++; R.need = 4 + R.lvl*3; R.pendingPicks++; }
+    while (R.xp >= R.need) { R.xp -= R.need; R.lvl++; sfx.glevel(); R.need = 4 + R.lvl*3; R.pendingPicks++; }
     if (R.pendingPicks && !R.picking) offerUpgrade();
   }
   function offerUpgrade(){
@@ -540,14 +546,17 @@ const GATE = (() => {
     if (on) { sc.scene.pause();
       el.gModal.innerHTML = `<div class="g-card"><h3>PAUSED</h3><p>Gate ${opts.gate} · ${fmt(R.t)} · ${R.kills} kills</p>
         <div class="g-keys">Move: joystick / WASD · Abilities: buttons or Q, E, Space</div>
-        <div class="g-btns"><button class="btn" id="gResume">Resume</button><button class="btn danger" id="gQuit">Give up</button></div></div>`;
+        <div class="g-btns"><button class="btn" id="gResume">Resume</button><button class="btn danger" id="gQuit">Give up</button></div>
+        <div class="g-btns"><button class="btn ghost" id="gSnd">${AUDIO.muted ? '🔇 Sound off' : '🔊 Sound on'}</button></div></div>`;
       el.gModal.classList.add('on');
+      document.getElementById('gSnd').onclick = e => { AUDIO.toggleMute(); e.currentTarget.textContent = AUDIO.muted ? '🔇 Sound off' : '🔊 Sound on'; };
       document.getElementById('gResume').onclick = () => pause(false);
       document.getElementById('gQuit').onclick = () => { R.paused = false; el.gModal.classList.remove('on'); finish(false, 'You retreated from the gate.'); };
     } else { el.gModal.classList.remove('on'); el.gModal.innerHTML = ''; sc.scene.resume(); }
   }
   function finish(win, msg){
     if (R.over) return; R.over = true;
+    if (win) setTimeout(() => sfx.win(), 900); else sfx.lose();
     const result = {win, msg, gate:opts.gate, wave:R.bossSpawned ? GATE_RUN.waves : R.wave, bossReached:R.bossSpawned,
       bossPct: R.boss ? Math.min(1, R.bossDmg / R.boss.maxHp) : 0, kills:R.kills, time:Math.round(R.t), level:R.lvl};
     if (sc) { sc.physics.pause(); sc.time.delayedCall(win ? 900 : 500, () => sc && sc.scene.pause()); }

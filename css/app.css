@@ -392,3 +392,9 @@ body.in-gate{overflow:hidden}
 .result.win h3{background:linear-gradient(90deg,#ffc94d,#fff,#ffc94d); -webkit-background-clip:text; background-clip:text; color:transparent}
 .result.lose h3{color:#ff8fa3}
 @media (min-width:701px){ .g-ab em{display:block} }
+
+/* ===== sound settings ===== */
+.volrow{display:flex; align-items:center; gap:10px}
+.volrow .btn{flex:none; min-width:96px}
+.volrow input[type=range]{padding:0; border:none; background:transparent; accent-color:var(--accent); height:28px; box-shadow:none}
+.volrow span{flex:none; width:40px; text-align:right; color:var(--muted); font-size:12px}

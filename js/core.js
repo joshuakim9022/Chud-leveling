@@ -94,28 +94,6 @@ function load(){
 }
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){} }
 
-/* ---------- sound ---------- */
-let actx;
-function tone(freqs, dur=.09, type='triangle', vol=.06){
-  if (!S || !S.sound) return;
-  try {
-    actx = actx || new (window.AudioContext||window.webkitAudioContext)();
-    freqs.forEach((f,i)=>{
-      const o=actx.createOscillator(), g=actx.createGain(), t=actx.currentTime+i*dur;
-      o.type=type; o.frequency.value=f; g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.0001,t+dur*1.8);
-      o.connect(g).connect(actx.destination); o.start(t); o.stop(t+dur*2);
-    });
-  } catch(e){}
-}
-const sfx = {
-  done:  ()=>tone([660,880]),
-  undo:  ()=>tone([500,380]),
-  hurt:  ()=>tone([200,140],.12,'sawtooth',.05),
-  level: ()=>tone([523,659,784,1047,1319],.11,'triangle',.07),
-  buy:   ()=>tone([988,1319],.07,'square',.04),
-  ach:   ()=>tone([784,988,1175],.1),
-  unlock:()=>tone([392,523,659,784,1047,1319,1568],.09,'triangle',.07),
-};
 
 /* ---------- real-life stat bonuses ---------- */
 const soft = x => x <= 30 ? x : 30 + (x-30)*0.5;   // diminishing returns past 30
