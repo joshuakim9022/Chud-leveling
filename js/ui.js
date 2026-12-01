@@ -514,9 +514,9 @@ function compareBlock(it){
   const eq = S.equip[it.slot] === it.id, cur = computeStats(), nxt = statsWith(it.slot, eq ? null : it.id);
   const old = itemById(S.equip[it.slot]);
   const title = eq ? `If you unequip ${esc(it.name)}` : old ? `If you swap ${esc(old.name)} for ${esc(it.name)}` : `If you equip ${esc(it.name)}`;
-  const cells = STAT_KEYS.map(k => { const d = nxt[k].total - cur[k].total, cap = !eq && nxt[k].gearRaw > nxt[k].gear;
+  let capped = false;   // a * marks a change that the 25% gear cap is holding back (only on stats that actually change)
+  const cells = STAT_KEYS.map(k => { const d = nxt[k].total - cur[k].total, cap = !eq && d !== 0 && nxt[k].gearRaw > nxt[k].gear; if (cap) capped = true;
     return `<div class="cmpc ${d>0?'up':d<0?'down':''}" style="--sc:${STATS[k].color}"><span>${STATS[k].short}</span><b>${cur[k].total}${d ? ` → ${nxt[k].total}` : ''}</b><em>${d>0?'+':d<0?'−':''}${d?Math.abs(d):'–'}${cap?'*':''}</em></div>`; }).join('');
-  const capped = !eq && STAT_KEYS.some(k => nxt[k].gearRaw > nxt[k].gear);
   return `<div class="cmpbox"><div class="cmpt">${title}</div><div class="cmpg">${cells}</div>${capped ? `<div class="cmpn">* the gear bonus is capped at 25% of that stat</div>` : ''}</div>`;
 }
 function invRow(it){

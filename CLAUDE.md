@@ -1,0 +1,54 @@
+# CHUD Leveling
+
+A leveling game for real life, shipped as an installable offline PWA. Plain static files, no build step, no backend.
+Live: https://joshuakim9022.github.io/Chud-leveling/ (GitHub Pages, `main` branch, repo root). Saves live in each player's browser (`localStorage`), so a bad change here can break real players' progress.
+
+## Run and test
+- No build. Serve the folder statically and open it. A throwaway PowerShell server works; `.claude/launch.json` has a `ascend` config (port 8765) that points at a script in a session scratchpad, so recreate it if it is gone.
+- On `localhost` the service worker is **off** (so you always see fresh files). Add `?sw` to the URL to test offline behaviour, then stop the server and reload.
+- Unlike a normal page, the gate (Phaser) does not animate while the preview pane is hidden. Step it by hand: `GATE._debug().sc.game.step(t, 16.67)` in a loop. `GATE._debug()` returns `{R, P, sc, joy}` (run state, derived stats, scene, joystick).
+- The browser preview pane keeps its own `localStorage` and service worker. Clear both when a test leaves junk: `caches.keys()` / `navigator.serviceWorker.getRegistrations()`.
+
+## File map
+| File | Job |
+|---|---|
+| `index.html` | Shell. Script order matters: `data → audio → core → gearart → game → ui` |
+| `css/app.css` | All styles (appended in sections per feature) |
+| `js/data.js` | Pure data: stats, log types, achievements, milestones, shop items, cosmetics, slots. **Add content here** |
+| `js/audio.js` | Procedural sound (`sfx.<id>()`, `AUDIO` settings). No audio files |
+| `js/core.js` | Save/load + migrations, stat maths (`computeStats`), rewards, shop logic, day rollover |
+| `js/gearart.js` | Pixel-art gear overlays, drawn in code, for the paper doll and the in-game sprite |
+| `js/game.js` | The daily gate (Phaser 3). Tunables at the top and in `derive()` |
+| `js/ui.js` | Screens (`VIEWS.*`), modals, `ACTIONS` (click handlers keyed by `data-act`), PWA install |
+| `sw.js` | Offline cache. **Bump `VERSION` and list new files in `APP_FILES` on every release** |
+| `lib/phaser.min.js` | Phaser 3.80.1, vendored so the gate works offline. Do not load from a CDN |
+| `assets/` | `hero.png` (183x640) / `hero-sprite.png` (46x160) plus recolours (`-forest/-frost/-shadow/-gold`) |
+
+## Rules that keep players' saves alive
+- Save key is `chud.save`, versioned by `SAVE_VERSION` (data.js) and `MIGRATIONS` (core.js). To change the save shape: add a migration step, and give every new field a default in `freshState()` **and** the fill-in loop in `migrate()`. Never rename or drop a field without migrating it.
+- The legacy `ascend.save.v1` is migrated once and kept as a backup. Never delete it.
+- The chest slot's key is `'armor'` (label "Chest") for save compatibility. Don't rename it.
+- Item and cosmetic ids (`w1`, `a5`, `o_frost`...) are stored in saves: never reuse or renumber them.
+
+## How to add things
+- **Milestone**: one object in `MILESTONES` (data.js): `progress: () => [current, goal, unit]` and `grants`. The gate reads grants via `unlocked(kind)`.
+- **Log type**: entry in `LOG_TYPES` + a row in `LOG_GROUPS`; stat gains come from `realLifeParts()` in core.js.
+- **Shop item**: object in `ITEMS` (stats, tier, cost) **and** a row in `GEARART.ART` (js/gearart.js) so it shows on the character. Gear is capped at ~25% of a stat's total in `computeStats()`, which is deliberate: real life and levels stay the main power source.
+- **Sound**: add a def to `DEFS` in audio.js (`sfx.<id>` appears automatically). Frequent sounds need `vary`, a `gap` and a small `max`, and should be quiet.
+- **Gear art**: kinds live in `HEAD/CHEST/WEAPON/ACC` in gearart.js, drawn on a 92x320 grid (half of `hero.png`). Anchor points are listed at the top of that file; check changes by rendering the item over `assets/hero.png`.
+
+## Things that bit us (don't repeat)
+- **Gate depth/bounds.** The world was once unbounded and characters used `depth = y` against a floor at depth -1000, so walking up made everything vanish. The arena is now fixed (`ARENA` in game.js); use `zOf(y)` for character depth and keep ground items at 50, projectiles 4000+, effects 5000+, text 6000. The camera bounds extend past the arena by the measured HUD height so the HUD never covers a character at a wall.
+- **Audio autoplay.** The `AudioContext` can only start from a user gesture. `audio.js` unlocks on the first tap and re-resumes after the OS suspends it; sounds are dropped (not queued) until then. Don't create a context at load time.
+- **Hero picture sizing.** `.stage` has the art's exact 183:640 aspect ratio and a height computed from the viewport. Gear layers are `inset:0` children of the stage, so they stay aligned at any size. Don't give the character image its own fixed height.
+- **Gear on the in-game sprite** is baked into the texture at the sprite's original size (46x160) so hitboxes never change.
+- **Service worker + `file://`.** Service workers don't run from a file, only over http(s) (localhost counts). A cache that lacks a new file makes installed copies break offline, so cross-check `APP_FILES` against what `index.html` loads.
+
+## Shop and gear flow
+The shop only buys. Equipping happens on the Hero tab (slot buttons around the character, or the Inventory list). After a purchase the toast offers "Equip now". Stat comparisons use `statsWith(slot, id)`, which runs the real `computeStats()` with a hypothetical item, so the numbers include the gear cap and match what you get. Cosmetics (outfits, colours, auras) are still chosen in the shop.
+
+## Deploy
+- Repo: `joshuakim9022/Chud-leveling` (renamed from `ascend`). Commit, then **ask before pushing**.
+- Release: bump `VERSION` in `sw.js` (currently `chud-v3`), add new files to `APP_FILES`, push to `main`; Pages rebuilds in about a minute. Installed copies update on the next online open and reload once.
+- The old address `/ascend/` is a redirect page in the separate `joshuakim9022.github.io` repo (its `main` branch), not in this repo.
+- Commits use GitHub's noreply email (set repo-locally).

@@ -260,7 +260,11 @@ const GATE = (() => {
     wallG.lineStyle(14, 0x7b4bff, .12); wallG.strokeRect(wl+7, wl+7, W-2*wl-14, H-2*wl-14);
     R.bounds = {x:wl, y:wl+4, w:W-2*wl, h:H-2*wl-4};
     this.physics.world.setBounds(R.bounds.x, R.bounds.y, R.bounds.w, R.bounds.h);
-    cam.setBounds(0, 0, W, H);
+    // the camera may scroll a little past the arena so the HUD (top) and ability buttons (bottom) never sit on
+    // top of a character who is standing at a wall. The top pad is measured from the real HUD (notches included).
+    const hud = el.root && el.root.querySelector('.g-hud');
+    const padTop = Math.round((hud ? hud.getBoundingClientRect().bottom : 60) + 70), padBottom = 100;
+    cam.setBounds(0, -padTop, W, H + padTop + padBottom);
     // player
     R.heroKey = composePlayerTexture(this);
     const pl = this.physics.add.sprite(W/2, H/2, R.heroKey);
