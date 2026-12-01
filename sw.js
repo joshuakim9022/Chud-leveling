@@ -1,6 +1,6 @@
-// Ascend service worker: makes the app work offline.
+// CHUD Leveling service worker: makes the app work offline.
 // Bump VERSION whenever you change any app file so phones pick up the update.
-const VERSION = 'ascend-v1';
+const VERSION = 'chud-v2';
 const APP_FILES = [
   './',
   './index.html',
@@ -10,6 +10,8 @@ const APP_FILES = [
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
   './icons/favicon-32.png',
+  './assets/hero.png',
+  './assets/hero-sprite.png',
 ];
 
 self.addEventListener('install', e => {

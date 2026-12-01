@@ -1,13 +1,13 @@
 {
-  "name": "Ascend — Level Up Your Life",
-  "short_name": "Ascend",
+  "name": "CHUD Leveling",
+  "short_name": "CHUD Leveling",
   "description": "Complete real-life quests to gain EXP, level up, and grow your stats.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#060a13",
+  "background_color": "#0b0618",
   "theme_color": "#060a13",
   "categories": ["productivity", "lifestyle", "games"],
   "icons": [

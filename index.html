@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Ascend</title>
+<title>CHUD Leveling</title>
 <meta name="description" content="Complete real-life quests to gain EXP, level up, and grow your stats.">
 <meta name="theme-color" content="#060a13">
 <link rel="manifest" href="manifest.webmanifest">
@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Ascend">
+<meta name="apple-mobile-web-app-title" content="CHUD Leveling">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -45,7 +45,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent); box-shadow:0
 
 /* top bar */
 .topbar{display:flex; align-items:center; justify-content:space-between; margin-bottom:14px}
-.logo{font-family:Rajdhani,system-ui,sans-serif; font-weight:700; font-size:24px; letter-spacing:.3em; background:linear-gradient(90deg,var(--accent),var(--accent2)); -webkit-background-clip:text; background-clip:text; color:transparent}
+.logo{font-family:Rajdhani,system-ui,sans-serif; font-weight:700; font-size:22px; letter-spacing:.12em; background:linear-gradient(90deg,var(--accent),var(--accent2)); -webkit-background-clip:text; background-clip:text; color:transparent}
 .iconbtn{width:36px; height:36px; border-radius:10px; border:1px solid var(--line); background:var(--panel); display:inline-grid; place-items:center; font-size:16px}
 .iconbtn:hover{border-color:var(--accent)}
 
@@ -55,6 +55,11 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent); box-shadow:0
 .player::after{content:""; position:absolute; inset:0; border-radius:16px; pointer-events:none; box-shadow:inset 0 0 40px rgba(79,179,255,.06)}
 .rank{width:76px; height:76px; border-radius:50%; display:grid; place-items:center; font-family:Rajdhani,system-ui,sans-serif; font-weight:700; font-size:34px;
   border:2px solid var(--accent); box-shadow:0 0 22px rgba(79,179,255,.45), inset 0 0 18px rgba(79,179,255,.25); background:radial-gradient(circle, #13233f, #0a1222)}
+.avatar{position:relative; width:84px; height:84px; flex:none}
+.avatar img{width:100%; height:100%; object-fit:cover; object-position:50% 0; border-radius:50%; border:2px solid var(--accent); background:radial-gradient(circle at 50% 35%, #2a1a5a, #0a0718 70%);
+  box-shadow:0 0 22px rgba(79,179,255,.45), inset 0 0 18px rgba(79,179,255,.25); image-rendering:auto}
+.rbadge{position:absolute; right:-4px; bottom:-4px; width:32px; height:32px; border-radius:50%; display:grid; place-items:center; font-family:Rajdhani,system-ui,sans-serif; font-weight:700; font-size:17px;
+  background:linear-gradient(135deg,#ffb43a,#ff6a3d); color:#1a0b00; border:2px solid #0b0618; box-shadow:0 0 12px rgba(255,160,60,.7)}
 .rank small{display:block; font-size:10px; letter-spacing:.2em; color:var(--muted); margin-top:-30px}
 .pname{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap}
 .pname h2{font-size:26px; cursor:pointer}
@@ -192,6 +197,7 @@ details.done-list summary{cursor:pointer; color:var(--muted); font-size:12px; pa
 @media (max-width:600px){
   .player{grid-template-columns:auto 1fr; gap:12px; padding:14px}
   .rank{width:60px; height:60px; font-size:28px}
+  .avatar{width:68px; height:68px}
   .pstats{grid-column:1/-1; display:flex; flex-wrap:wrap; gap:6px; text-align:left}
   .pname h2{font-size:22px}
   .tab{padding:10px 10px; letter-spacing:.06em}
@@ -201,9 +207,9 @@ details.done-list summary{cursor:pointer; color:var(--muted); font-size:12px; pa
 <body>
 <div class="wrap">
   <div class="topbar">
-    <div class="logo">ASCEND</div>
+    <div class="logo">CHUD LEVELING</div>
     <div style="display:flex;gap:8px">
-      <button class="iconbtn" data-act="install" id="installBtn" title="Install Ascend on this device">⤓ INSTALL</button>
+      <button class="iconbtn" data-act="install" id="installBtn" title="Install CHUD Leveling on this device">⤓ INSTALL</button>
       <button class="iconbtn" data-act="sound" id="soundBtn" title="Toggle sound">🔊</button>
       <button class="iconbtn" data-act="settings" title="Settings">⚙️</button>
     </div>
@@ -494,7 +500,7 @@ const ACTIONS = {
           <li>Open this page in <b>Safari</b></li>
           <li>Tap the <b>Share</b> button (square with an arrow)</li>
           <li>Scroll down and tap <b>Add to Home Screen</b></li>
-          <li>Tap <b>Add</b>. Ascend now opens like an app.</li></ol></div>
+          <li>Tap <b>Add</b>. CHUD Leveling now opens like an app.</li></ol></div>
         <div class="mrow"><button class="btn" data-act="close">Got it</button></div>`);
     }
   },
@@ -529,7 +535,7 @@ function renderSoundBtn(){ document.getElementById('soundBtn').textContent = S.s
 function renderPlayer(){
   const need = xpToNext(S.level), mhp = maxHpFor(S.level);
   document.getElementById('player').innerHTML = `
-    <div class="rank" title="Rank">${pick(RANKS,S.level)}</div>
+    <div class="avatar"><img src="assets/hero.png" alt=""><span class="rbadge" title="Rank">${pick(RANKS,S.level)}</span></div>
     <div style="min-width:0">
       <div class="pname">
         <h2 data-act="rename" title="Click to rename">${esc(S.name)}</h2>
@@ -754,13 +760,13 @@ function openSettings(){
   document.getElementById('sSave').onclick = ()=>{ S.name = document.getElementById('sName').value.trim() || 'Player'; save(); closeModal(); render(); };
   document.getElementById('sExport').onclick = ()=>{
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));
-    a.download = `ascend-save-${dayKey()}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+    a.download = `chud-leveling-save-${dayKey()}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
   };
   document.getElementById('sImport').onclick = ()=>document.getElementById('sFile').click();
   document.getElementById('sFile').onchange = e=>{
     const file = e.target.files[0]; if (!file) return;
     file.text().then(t=>{ const d = JSON.parse(t); if (!d || !Array.isArray(d.quests)) throw 0; S = Object.assign(freshState(), d); save(); closeModal(); render(); renderSoundBtn(); toast('Save imported', `Welcome back, ${S.name}`); })
-      .catch(()=>toast('Import failed','That file is not an Ascend save.'));
+      .catch(()=>toast('Import failed','That file is not a CHUD Leveling save.'));
   };
   const rs = document.getElementById('sReset');
   rs.onclick = ()=>{ if (rs.dataset.sure){ S = freshState(); save(); closeModal(); render(); renderSoundBtn(); } else { rs.dataset.sure=1; rs.textContent='Click again to wipe all progress'; } };
@@ -799,7 +805,7 @@ function updateInstallBtn(){
   document.getElementById('installBtn').classList.toggle('show', !!show);
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; updateInstallBtn(); });
-window.addEventListener('appinstalled', () => { deferredInstall = null; updateInstallBtn(); toast('Installed', 'Ascend is on your home screen.'); });
+window.addEventListener('appinstalled', () => { deferredInstall = null; updateInstallBtn(); toast('Installed', 'CHUD Leveling is on your home screen.'); });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
