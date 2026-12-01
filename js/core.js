@@ -32,6 +32,7 @@ function freshState(){
     totalQuests:0, rewardsClaimed:0, flags:{}, achievements:{}, milestones:{},
     inventory:[], equip:{weapon:null, armor:null, accessory:null},
     cosmetics:['o_default','c_azure','e_none'], style:{outfit:'o_default', color:'c_azure', effect:'e_none'},
+    gate:{num:1, lastRun:null, runs:0, clears:0, history:[]},
     history:{}, log:[], lastDay:dayKey(), sound:true,
     quests:[
       q('daily','Drink 8 glasses of water','easy','vit'),
@@ -76,6 +77,7 @@ function migrate(d){
   d.profile = Object.assign({bw:null}, d.profile);
   d.equip = Object.assign({weapon:null, armor:null, accessory:null}, d.equip);
   d.style = Object.assign({outfit:'o_default', color:'c_azure', effect:'e_none'}, d.style);
+  d.gate = Object.assign({num:1, lastRun:null, runs:0, clears:0, history:[]}, d.gate);
   d.flags = d.flags || {};
   return d;
 }

@@ -2,7 +2,7 @@
 
 let tab = 'quests';
 try { tab = localStorage.getItem('chud.tab') || localStorage.getItem('ascend.tab') || 'quests'; } catch(e){}
-const TABS = [['quests','⚔️','Quests'],['log','📒','Log'],['hero','🧍','Hero'],['shop','🪙','Shop'],['journal','📜','Journal']];
+const TABS = [['quests','⚔️','Quests'],['log','📒','Log'],['gate','🌀','Gate'],['hero','🧍','Hero'],['shop','🪙','Shop'],['journal','📜','Journal']];
 
 /* ---------- small UI helpers ---------- */
 const $ = id => document.getElementById(id);
@@ -57,7 +57,7 @@ const ACTIONS = {
         S.flags.perfectDay = dayKey();
         if (dailies.length>=3) S.flags.perfect = true;
         S.gold += 20; S.totalGold += 20; addLog('All dailies cleared! Bonus +20 G','pos');
-        setTimeout(()=>toast('Daily quests complete','All dailies cleared — bonus +20 G'),300);
+        setTimeout(()=>toast('Daily quests complete', S.gate.lastRun===dayKey() ? 'All dailies cleared: bonus +20 G' : "Bonus +20 G. Today's gate is open!"),300);
       }
       floatAt(el, `+${r.xp} XP`, '#4fb3ff'); sfx.done();
     } else {
@@ -109,6 +109,7 @@ const ACTIONS = {
   },
   equip(id){ if (equipItem(id)) { sfx.done(); applyStyle(); commit(); } },
   gearSlot(slot){ shopTab = 'gear'; ACTIONS.tab('shop'); },
+  enterGate(){ startGate(false); },
   logDel(id, el){
     if (!el.dataset.sure) { el.dataset.sure = 1; el.textContent = 'Delete?'; el.classList.add('sure'); setTimeout(()=>{ if (el.isConnected){ delete el.dataset.sure; el.textContent='✕'; el.classList.remove('sure'); } }, 2500); return; }
     deleteRealLog(id); commit();
@@ -185,7 +186,7 @@ function renderPlayer(){
     </div>`;
 }
 function renderTabs(){
-  $('tabs').innerHTML = TABS.map(([k,i,l])=>`<button class="tab ${tab===k?'on':''}" data-act="tab" data-id="${k}"><span class="ti">${i}</span><span class="tl">${l}</span>${k==='hero'&&S.statPoints>0?'<span class="dot"></span>':''}</button>`).join('');
+  $('tabs').innerHTML = TABS.map(([k,i,l])=>`<button class="tab ${tab===k?'on':''}" data-act="tab" data-id="${k}"><span class="ti">${i}</span><span class="tl">${l}</span>${(k==='hero'&&S.statPoints>0) || (k==='gate'&&gateStatus().state==='ready')?'<span class="dot"></span>':''}</button>`).join('');
 }
 
 /* ---------- quests ---------- */
@@ -456,6 +457,73 @@ function equipPanel(T){
       return `<div class="slot ${it?'':'empty'}" ${it?`style="--tc:${TIERS[it.tier].color}"`:''} data-act="gearSlot" data-id="${slot}">
         <div class="iico">${it?it.icon:SLOTS[slot].icon}</div><div><b>${it?it.name:'Empty'}</b><div class="itier">${SLOTS[slot].name}</div>${it?`<div class="istats">${statText(it.stats)}</div>`:''}</div></div>`; }).join('')}</div>
   </section>`;
+}
+
+/* ---------- daily gate ---------- */
+function gateUnlocks(){ return {ability:unlocked('ability'), passive:unlocked('passive'), spell:unlocked('spell')}; }
+function gateStatus(){
+  const dailies = S.quests.filter(q=>q.type==='daily'), left = dailies.filter(q=>!q.done);
+  if (S.gate.lastRun === dayKey()) return {state:'done'};
+  if (!dailies.length) return {state:'nodailies'};
+  if (left.length) return {state:'locked', left};
+  return {state:'ready'};
+}
+function untilMidnight(){ const n = new Date(), m = new Date(n); m.setHours(24,0,0,0); const s = Math.round((m-n)/1000); return `${Math.floor(s/3600)}h ${Math.floor(s%3600/60)}m`; }
+VIEWS.gate = function(){
+  const T = computeStats(), u = gateUnlocks(), st = gateStatus(), last = S.gate.history[0];
+  const portal = {
+    ready:    `<button class="btn big" data-act="enterGate">⚔️ Enter Gate ${S.gate.num}</button><p class="muted">All dailies done. One run per day.</p>`,
+    locked:   `<p>Finish today's dailies to open the gate.</p><ul class="gleft">${(st.left||[]).map(q=>`<li>⬜ ${esc(q.title)}</li>`).join('')}</ul><button class="btn ghost" data-act="tab" data-id="quests">Go to quests</button>`,
+    nodailies:`<p>Add at least one daily quest. The gate opens once all of today's dailies are done.</p><button class="btn ghost" data-act="tab" data-id="quests">Add a daily</button>`,
+    done:     `<p>You've run today's gate${last && last.date===dayKey() ? `: <b>${last.win?'cleared':'reached '+(last.bossReached?'the boss':'wave '+last.wave)}</b>, +${last.gold} G${last.loot?`, ${esc(last.loot)}`:''}` : ''}.</p><p class="muted">Next gate opens in ${untilMidnight()}.</p>`,
+  }[st.state];
+  const abil = [
+    `<div class="gab"><span>💥</span><div><b>Shockwave</b><small>Spell · knocks back everything nearby · Q</small></div></div>`,
+    ...(u.spell.includes('arcane') ? [`<div class="gab"><span>🔮</span><div><b>Arcane Barrage</b><small>Spell · 8 homing missiles · E</small></div></div>`] : []),
+    ...(u.ability.includes('sprint') ? [`<div class="gab"><span>💨</span><div><b>Sprint</b><small>Ability · dash with invincibility · Space</small></div></div>`] : []),
+    ...MILESTONES.filter(m=>S.milestones[m.id] && m.grants.passive).map(m=>`<div class="gab"><span>${m.icon}</span><div><b>${m.name}</b><small>Passive · ${m.desc}</small></div></div>`),
+  ].join('');
+  const locked = MILESTONES.filter(m=>!S.milestones[m.id]).map(m=>`<span class="glock">🔒 ${m.name}: ${m.req}</span>`).join('');
+  const hist = S.gate.history.slice(0,8).map(h=>`<div class="ghist ${h.win?'win':''}"><b>Gate ${h.gate}</b><span>${h.win?'Cleared':h.bossReached?'Boss reached':'Wave '+h.wave}</span><span>${h.kills} kills</span><span class="gold">+${h.gold} G</span><time>${parseDay(h.date).toLocaleDateString([], {month:'short', day:'numeric'})}</time></div>`).join('');
+  return `<div class="grid2">
+    <section class="panel gportal ${st.state}">
+      <div class="portalfx"><div class="pring"></div><div class="pring r2"></div><div class="pcore">${S.gate.num}</div></div>
+      <h3>Daily Gate ${S.gate.num}</h3>
+      ${portal}
+      <p class="muted small">Gates get harder each time you clear one. Rewards: gold, plus gear on a clear or a deep run.</p>
+    </section>
+    <div style="display:grid;gap:14px;align-content:start">
+      <section class="panel"><div class="panel-h"><div><h3>Combat stats</h3><div class="sub">From your real-life stats</div></div></div>
+        <div class="gstats">${GATE.describe(T, u).map(([i,l,v])=>`<div><span>${i} ${l}</span><b>${v}</b></div>`).join('')}</div></section>
+      <section class="panel"><div class="panel-h"><h3>Abilities</h3></div><div class="gabs">${abil}</div>${locked?`<div class="glocks">${locked}</div>`:''}</section>
+      ${hist ? `<section class="panel"><div class="panel-h"><h3>Recent runs</h3><span class="sub">${S.gate.clears} cleared</span></div><div class="ghists">${hist}</div></section>` : ''}
+    </div>
+  </div>`;
+};
+function gateRewards(r){
+  const g = r.gate;
+  let gold = Math.round((20 + r.kills*0.4 + r.wave*15 + (r.bossReached ? 40 + 80*r.bossPct : 0) + (r.win ? 120 : 0)) * (1 + .2*(g-1)));
+  let loot = null, note = '';
+  const tier = Math.min(5, Math.ceil(g/2) + (r.win ? 1 : 0));
+  if (r.win || (r.wave >= 6 && Math.random() < .5)) {
+    const it = rollLoot(tier);
+    if (it) { S.inventory.push(it.id); if (!S.equip[it.slot]) S.equip[it.slot] = it.id; loot = {icon:it.icon, name:it.name, tier:`${TIERS[it.tier].name} ${SLOTS[it.slot].name}`, color:TIERS[it.tier].color}; }
+    else { gold += 100*tier; note = 'You already own every item of this tier, so it became gold.'; }
+  }
+  S.gold += gold; S.totalGold += gold;
+  if (r.win) { S.gate.num++; S.gate.clears++; note = (note ? note+' ' : '') + `Gate ${g+1} unlocked.`; }
+  S.gate.history.unshift({date:dayKey(), gate:g, win:r.win, wave:r.wave, bossReached:r.bossReached, kills:r.kills, time:r.time, gold, loot:loot&&loot.name});
+  S.gate.history.length = Math.min(S.gate.history.length, 30);
+  addLog(`Gate ${g} ${r.win?'cleared':'run'}: ${r.kills} kills  +${gold} G${loot?` · ${loot.name}`:''}`, 'pos');
+  save();
+  return {gold, loot, note};
+}
+function startGate(force){
+  if (!force && gateStatus().state !== 'ready') return;
+  S.gate.lastRun = dayKey(); S.gate.runs++; save();   // one gate per day, even if the run is abandoned
+  const aura = styleOf('effect');
+  GATE.start({T:computeStats(), gate:S.gate.num, unlocks:gateUnlocks(), outfit:styleOf('outfit').img, aura:aura.color||null,
+    onEnd:gateRewards, onClose:()=>{ applyStyle(); commit(); }});
 }
 
 /* ---------- journal ---------- */

@@ -105,6 +105,8 @@ const ACH = [
   {id:'stat25', icon:'📈', name:'Specialist',         desc:'Get any stat to 25',                  test:(s,T)=>STAT_KEYS.some(k=>T[k].total>=25)},
   {id:'bal',    icon:'⚖️', name:'Well-Rounded',       desc:'Get every stat to 15',                test:(s,T)=>STAT_KEYS.every(k=>T[k].total>=15)},
   {id:'faint',  icon:'💀', name:'Back From the Brink',desc:'Faint, then keep going',              test:s=>!!s.flags.fainted},
+  {id:'gate1',  icon:'🌀', name:'Gatebreaker',        desc:'Clear your first daily gate',         test:s=>s.gate.clears>=1},
+  {id:'gate10', icon:'🏯', name:'Deep Diver',         desc:'Reach gate 10',                       test:s=>s.gate.num>=10},
 ];
 
 /* ---- milestones: permanent unlocks from real-life logs ----
