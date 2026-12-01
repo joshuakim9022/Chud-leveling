@@ -1,0 +1,543 @@
+/* CHUD Leveling: screens, modals, and user actions. */
+
+let tab = 'quests';
+try { tab = localStorage.getItem('chud.tab') || localStorage.getItem('ascend.tab') || 'quests'; } catch(e){}
+const TABS = [['quests','⚔️','Quests'],['log','📒','Log'],['hero','🧍','Hero'],['shop','🪙','Shop'],['journal','📜','Journal']];
+
+/* ---------- small UI helpers ---------- */
+const $ = id => document.getElementById(id);
+function floatAt(el, text, color){
+  if (!el || !el.getBoundingClientRect) return;
+  const r = el.getBoundingClientRect();
+  const f = document.createElement('div'); f.className='float'; f.textContent=text; f.style.color=color;
+  f.style.left = (r.left + r.width/2) + 'px'; f.style.top = (r.top - 6) + 'px';
+  document.body.appendChild(f); setTimeout(()=>f.remove(), 1200);
+}
+function toast(title, msg){
+  const t = document.createElement('div'); t.className='toast'; t.innerHTML = `<b>${esc(title)}</b>${esc(msg)}`;
+  $('toasts').appendChild(t); setTimeout(()=>{ t.style.transition='opacity .4s'; t.style.opacity=0; setTimeout(()=>t.remove(),400); }, 3600);
+}
+function shakePlayer(){ const p=$('player'); p.classList.remove('shake'); void p.offsetWidth; p.classList.add('shake'); }
+const modalQueue = [];
+function openModal(html, lock=false){
+  const m = $('modal'); m.innerHTML = html;
+  if (lock) m.dataset.lock = '1'; else delete m.dataset.lock;
+  $('modalBg').classList.add('show');
+  const f = m.querySelector('input:not([type=checkbox]),textarea'); if (f && !('ontouchstart' in window)) setTimeout(()=>f.focus(), 30);
+}
+function closeModal(){
+  $('modalBg').classList.remove('show');
+  const next = modalQueue.shift(); if (next) setTimeout(next, 150);
+}
+function queueModal(fn){ if ($('modalBg').classList.contains('show')) modalQueue.push(fn); else fn(); }
+/* run after any state change: save, surface level-ups/achievements, redraw */
+function commit(){
+  checkAchievements(); save(); render();
+  if (pendingLevelUp) { const p = pendingLevelUp; pendingLevelUp = null; setTimeout(()=>queueModal(()=>showLevelUp(p.from, p.rank)), 350); }
+  while (pendingToasts.length) { const [a,b] = pendingToasts.shift(); setTimeout(()=>{ toast(a,b); sfx.ach(); }, 500); }
+}
+const findQ = id => S.quests.find(q=>q.id===id);
+
+/* ---------- actions (data-act="name" data-id="...") ---------- */
+const ACTIONS = {
+  tab(id){ tab=id; try{localStorage.setItem('chud.tab',id)}catch(e){} render(); window.scrollTo(0,0); },
+  toggle(id, el){
+    const q = findQ(id); if (!q) return;
+    if (!q.done) {
+      const r = rewardFor(q);
+      q.done = true; q.award = {xp:r.xp, gold:r.gold};
+      if (q.type==='daily'){ q.streak++; q.best=Math.max(q.best||0,q.streak); }
+      if (q.type==='todo') q.doneAt = Date.now();
+      if (q.diff==='epic') S.flags.epic = true;
+      q.count = (q.count||0)+1;
+      award(r.xp, r.gold, q.stat, `✔ ${q.title}`);
+      const dailies = S.quests.filter(x=>x.type==='daily');
+      if (dailies.length && dailies.every(x=>x.done) && S.flags.perfectDay!==dayKey()) {
+        S.flags.perfectDay = dayKey();
+        if (dailies.length>=3) S.flags.perfect = true;
+        S.gold += 20; S.totalGold += 20; addLog('All dailies cleared! Bonus +20 G','pos');
+        setTimeout(()=>toast('Daily quests complete','All dailies cleared — bonus +20 G'),300);
+      }
+      floatAt(el, `+${r.xp} XP`, '#4fb3ff'); sfx.done();
+    } else {
+      const a = q.award || rewardFor(q);
+      q.done = false; q.award = null; q.count = Math.max(0,(q.count||0)-1);
+      if (q.type==='daily'){ q.streak = Math.max(0,q.streak-1); }
+      unaward(a.xp, a.gold, q.stat, q.title);
+      floatAt(el, `−${a.xp} XP`, '#ff5c7a'); sfx.undo();
+    }
+    commit();
+  },
+  plus(id, el){
+    const q = findQ(id); if (!q) return;
+    const r = rewardFor(q); q.count=(q.count||0)+1; q.today=(q.today||0)+1;
+    if (q.diff==='epic') S.flags.epic = true;
+    award(r.xp, r.gold, q.stat, `＋ ${q.title}`);
+    floatAt(el, `+${r.xp} XP`, '#3ddc97'); sfx.done();
+    commit();
+  },
+  minus(id, el){
+    const q = findQ(id); if (!q) return;
+    q.today=(q.today||0)-1;
+    const f = damage(DIFF[q.diff].dmg, `− ${q.title}`);
+    floatAt(el, `−${DIFF[q.diff].dmg} HP`, '#ff4d6d'); sfx.hurt(); shakePlayer();
+    if (f) showFaint(f);
+    commit();
+  },
+  edit(id){ openQuestForm(findQ(id)); },
+  add(type){ openQuestForm(null, type); },
+  clearDone(){ S.quests = S.quests.filter(q=>!(q.type==='todo'&&q.done)); save(); render(); },
+  buy(id, el){
+    const r = S.rewards.find(x=>x.id===id); if (!r || S.gold < r.cost) return;
+    S.gold -= r.cost; S.rewardsClaimed++;
+    addLog(`Claimed reward: ${r.title}  −${r.cost} G`, '');
+    floatAt(el, `−${r.cost} G`, '#ffc94d'); sfx.buy();
+    toast('Reward claimed', `Enjoy: ${r.title}`);
+    commit();
+  },
+  editReward(id){ openRewardForm(S.rewards.find(x=>x.id===id)); },
+  addReward(){ openRewardForm(null); },
+  logNew(type){ openLogForm(type); },
+  logDel(id, el){
+    if (!el.dataset.sure) { el.dataset.sure = 1; el.textContent = 'Delete?'; el.classList.add('sure'); setTimeout(()=>{ if (el.isConnected){ delete el.dataset.sure; el.textContent='✕'; el.classList.remove('sure'); } }, 2500); return; }
+    deleteRealLog(id); commit();
+  },
+  spend(k, el){
+    if (S.statPoints <= 0 || !STATS[k]) return;
+    S.statPoints--; S.alloc[k] = (S.alloc[k]||0) + 1;
+    floatAt(el, `+1 ${STATS[k].short}`, STATS[k].color); sfx.done();
+    commit();
+  },
+  sound(){ S.sound=!S.sound; save(); renderSoundBtn(); if(S.sound) sfx.done(); },
+  settings(){ openSettings(); },
+  rename(){ openSettings(); },
+  close(){ closeModal(); },
+  install(){
+    if (deferredInstall) {
+      deferredInstall.prompt();
+      deferredInstall.userChoice.finally(()=>{ deferredInstall = null; updateInstallBtn(); });
+    } else if (isIOS()) {
+      openModal(`<h3>Install on iPhone</h3>
+        <div class="sysmsg"><ol style="margin:0;padding-left:18px;line-height:1.9">
+          <li>Open this page in <b>Safari</b></li>
+          <li>Tap the <b>Share</b> button (square with an arrow)</li>
+          <li>Scroll down and tap <b>Add to Home Screen</b></li>
+          <li>Tap <b>Add</b>. CHUD Leveling now opens like an app.</li></ol></div>
+        <div class="mrow"><button class="btn" data-act="close">Got it</button></div>`);
+    }
+  },
+};
+
+document.addEventListener('click', e=>{
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const fn = ACTIONS[el.dataset.act]; if (fn) fn(el.dataset.id, el, e);
+});
+document.addEventListener('keydown', e=>{
+  if (e.key==='Escape' && !$('modal').dataset.lock) closeModal();
+  if (e.key==='Enter' && e.target.matches('.quick input')) {
+    const t = e.target.value.trim(); if (!t) return;
+    const type = e.target.dataset.type;
+    const q = {id:uid(), type, title:t, notes:'', diff:'normal', stat:guessStat(t), done:false, streak:0, best:0, count:0, today:0, created:Date.now()};
+    if (type==='habit'){ q.pos=true; q.neg=false; q.diff='easy'; }
+    S.quests.push(q); save(); render();
+    const inp = document.querySelector(`.quick input[data-type="${type}"]`); if (inp) inp.focus();
+  }
+});
+$('modalBg').addEventListener('click', e=>{ if (e.target.id==='modalBg' && !$('modal').dataset.lock) closeModal(); });
+
+/* ---------- render ---------- */
+const VIEWS = {};
+function render(){
+  renderPlayer(); renderTabs();
+  $('view').innerHTML = (VIEWS[tab] || VIEWS.quests)();
+}
+function renderSoundBtn(){ $('soundBtn').textContent = S.sound ? '🔊' : '🔇'; }
+function renderPlayer(){
+  const need = xpToNext(S.level), mhp = maxHpFor(S.level), streak = activeStreak(S);
+  $('player').innerHTML = `
+    <div class="avatar" data-act="tab" data-id="hero"><img src="assets/hero.png" alt=""><span class="rbadge" title="Rank">${pick(RANKS,S.level)}</span></div>
+    <div style="min-width:0">
+      <div class="pname">
+        <h2 data-act="rename" title="Click to rename">${esc(S.name)}</h2>
+        <span class="title">${pick(TITLES,S.level)} · Rank ${pick(RANKS,S.level)}</span>
+      </div>
+      <div class="bars">
+        <div class="bar xp"><i style="width:${Math.min(100,S.xp/need*100)}%"></i><span><b>EXP</b><span style="position:static;padding:0">${S.xp} / ${need}</span></span></div>
+        <div class="bar hp"><i style="width:${Math.max(0,S.hp/mhp*100)}%"></i><span><b>HP</b><span style="position:static;padding:0">${Math.max(0,S.hp)} / ${mhp}</span></span></div>
+      </div>
+    </div>
+    <div class="pstats">
+      <div class="lvl">LEVEL <b>${S.level}</b></div>
+      <div><span class="chip gold">🪙 ${S.gold}</span></div>
+      <div><span class="chip fire" title="Days in a row with at least one quest done">🔥 ${streak}</span>
+        ${S.statPoints>0?`<span class="chip pts" data-act="tab" data-id="hero" title="Unspent stat points">✦ ${S.statPoints}</span>`:''}</div>
+    </div>`;
+}
+function renderTabs(){
+  $('tabs').innerHTML = TABS.map(([k,i,l])=>`<button class="tab ${tab===k?'on':''}" data-act="tab" data-id="${k}"><span class="ti">${i}</span><span class="tl">${l}</span>${k==='hero'&&S.statPoints>0?'<span class="dot"></span>':''}</button>`).join('');
+}
+
+/* ---------- quests ---------- */
+function questCard(q){
+  const st = STATS[q.stat]||STATS.foc;
+  const r = q.done && q.award ? {xp:q.award.xp, mult:1} : rewardFor(q);
+  const meta = [
+    `<span class="tag ${q.diff}">${DIFF[q.diff].label}</span>`,
+    `<span class="tag">${st.icon} ${st.short}</span>`,
+    q.type==='habit' ? '' : `<span class="tag">+${r.xp} XP</span>`,
+    q.type==='daily' && q.streak>0 ? `<span class="tag" style="color:#ff9f43">🔥 ${q.streak}${r.mult>1?` · ×${r.mult.toFixed(2)}`:''}</span>` : '',
+    q.type==='habit' && q.today ? `<span class="tag" style="color:${q.today>0?'#3ddc97':'#ff5c7a'}">today ${q.today>0?'+':''}${q.today}</span>` : '',
+  ].join('');
+  const body = `<div class="qb" data-act="edit" data-id="${q.id}"><div class="qt">${esc(q.title)}</div><div class="qm">${meta}</div></div>`;
+  if (q.type==='habit') {
+    return `<div class="q" style="--sc:${st.color}">${body}<div class="hbtns">
+      <button class="hb plus" data-act="plus" data-id="${q.id}" ${q.pos?'':'disabled'} title="Did it">+</button>
+      <button class="hb minus" data-act="minus" data-id="${q.id}" ${q.neg?'':'disabled'} title="Slipped up">−</button></div></div>`;
+  }
+  return `<div class="q ${q.done?'done':''}" style="--sc:${st.color}"><button class="check" data-act="toggle" data-id="${q.id}" title="Complete">${q.done?'✓':''}</button>${body}</div>`;
+}
+VIEWS.quests = function(){
+  const dailies = S.quests.filter(q=>q.type==='daily');
+  const habits  = S.quests.filter(q=>q.type==='habit');
+  const todos   = S.quests.filter(q=>q.type==='todo' && !q.done);
+  const done    = S.quests.filter(q=>q.type==='todo' && q.done).sort((a,b)=>(b.doneAt||0)-(a.doneAt||0));
+  const dDone = dailies.filter(q=>q.done).length;
+  const col = (type, title, sub, items, emptyMsg, extra='') => `
+    <section class="panel">
+      <div class="panel-h"><div><h3>${title}</h3><div class="sub">${sub}</div></div><button class="iconbtn" data-act="add" data-id="${type}" title="New ${title}">＋</button></div>
+      <div class="quick"><input data-type="${type}" placeholder="Quick add… press Enter" maxlength="120" enterkeyhint="done"></div>
+      <div class="list">${items.length ? items.map(questCard).join('') : `<div class="empty">${emptyMsg}</div>`}</div>
+      ${extra}
+    </section>`;
+  return `<div class="cols">
+    ${col('daily','Daily Quests', `${dDone}/${dailies.length} done · reset at midnight`, dailies, 'No dailies yet. Add something you want to do every day.')}
+    ${col('habit','Habits', 'Tap + for good, − for bad', habits, 'Add habits you want to build or break.')}
+    ${col('todo','Quests', 'One-time tasks', todos, 'Nothing on the board. Add a quest!',
+      done.length ? `<details class="done-list"><summary>Completed (${done.length})</summary><div class="list" style="margin-top:8px">${done.slice(0,30).map(questCard).join('')}</div>
+      <div style="text-align:right;margin-top:8px"><button class="btn ghost" data-act="clearDone">Clear completed</button></div></details>` : '')}
+  </div>`;
+};
+
+/* ---------- real-life log ---------- */
+VIEWS.log = function(){
+  const ss = studyStreaks();
+  const bw = bodyweight();
+  const groups = LOG_GROUPS.map(([k, types])=>`
+    <div class="lgroup" style="--sc:${STATS[k].color}">
+      <div class="lgh">${STATS[k].icon} <b>${STATS[k].name}</b></div>
+      <div class="lbtns">${types.map(t=>`<button class="lbtn" data-act="logNew" data-id="${t}"><span>${LOG_TYPES[t].icon}</span>${LOG_TYPES[t].name}</button>`).join('')}</div>
+    </div>`).join('');
+  const recent = [...S.logs].sort((a,b)=> (b.date.localeCompare(a.date)) || (b.t-a.t)).slice(0,40);
+  const rows = recent.map(l=>{ const d = LOG_TYPES[l.type]; if (!d) return '';
+    return `<div class="lrow" style="--sc:${STATS[d.stat].color}"><span class="li">${d.icon}</span>
+      <div class="lmain"><b>${d.name}${l.pr?' <span class="prtag">PR</span>':''}</b><span>${esc(d.sum(l))}</span></div>
+      <time>${parseDay(l.date).toLocaleDateString([], {month:'short', day:'numeric'})}</time>
+      <button class="ldel" data-act="logDel" data-id="${l.id}" title="Delete">✕</button></div>`; }).join('');
+  return `<div class="grid2">
+    <section class="panel">
+      <div class="panel-h"><div><h3>Log activity</h3><div class="sub">Real life feeds your stats. Each log also gives EXP and gold.</div></div></div>
+      <div class="lgroups">${groups}</div>
+    </section>
+    <div style="display:grid;gap:14px;align-content:start">
+      <section class="panel">
+        <div class="panel-h"><h3>Records</h3></div>
+        <div class="nums" style="margin-top:0">
+          <div class="num"><b>${bestLift('bench')||'–'}</b><span>Bench PR (kg)</span></div>
+          <div class="num"><b>${bestLift('squat')||'–'}</b><span>Squat PR (kg)</span></div>
+          <div class="num"><b>${bestLift('deadlift')||'–'}</b><span>Deadlift PR (kg)</span></div>
+          <div class="num"><b>${bw||'–'}</b><span>Bodyweight (kg)</span></div>
+          <div class="num"><b>${ss.cur}<small> / best ${ss.best}</small></b><span>Study streak (days)</span></div>
+          <div class="num"><b>${Math.round(sumOf('run','km')*10)/10}</b><span>Total km run</span></div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-h"><h3>Recent logs</h3><span class="sub">${S.logs.length} total</span></div>
+        <div class="lrows">${rows || '<div class="empty">Nothing logged yet. Pick an activity on the left.</div>'}</div>
+      </section>
+    </div>
+  </div>`;
+};
+function openLogForm(type){
+  const def = LOG_TYPES[type]; if (!def) return;
+  const st = STATS[def.stat];
+  const field = f => {
+    const id = 'lf_'+f.k;
+    if (f.type==='select') return `<div class="field"><label>${f.label}</label><select id="${id}">${f.options.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></div>`;
+    const val = f.remember && f.k==='bw' ? (bodyweight()||'') : '';
+    return `<div class="field"><label>${f.label}</label><input id="${id}" ${f.type==='num'?`type="number" inputmode="decimal" step="${f.step||1}" min="${f.min||0}"`:'type="text" maxlength="80"'} value="${val}"></div>`;
+  };
+  openModal(`<h3>${def.icon} ${def.name}</h3>
+    <div class="sub" style="margin:-8px 0 12px;color:var(--muted);font-size:12px">Feeds <b style="color:${st.color}">${st.icon} ${st.name}</b> · ${st.effect} in the gate</div>
+    ${def.fields.map(field).join('')}
+    <div class="field"><label>Date</label><input id="lf_date" type="date" value="${dayKey()}" max="${dayKey()}"></div>
+    <div class="mrow"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" id="lfSave">Log it</button></div>`);
+  $('lfSave').onclick = ()=>{
+    const data = {}; let bad = null;
+    for (const f of def.fields) {
+      const el = $('lf_'+f.k); let v = el.value.trim();
+      if (f.type==='num') { if (v==='' && f.optional) continue; v = +v; if (!(v >= (f.min||0)) || (v===0 && !f.optional)) { bad = el; break; } }
+      if (f.type==='text' && !v && !f.optional) { bad = el; break; }
+      if (v!=='') data[f.k] = v;
+    }
+    if (bad) { bad.classList.remove('shake'); void bad.offsetWidth; bad.classList.add('shake'); bad.focus(); return; }
+    const d = $('lf_date').value; data.date = d && d <= dayKey() ? d : dayKey();
+    const before = computeStats();
+    const e = addRealLog(type, data);
+    const after = computeStats();
+    closeModal(); sfx.done();
+    const gain = after[def.stat].real - before[def.stat].real;
+    toast(e.pr ? 'New PR!' : 'Logged', `${def.icon} ${def.sum(e)} · +${e.award.xp} XP${gain>0?` · ${st.short} +${gain}`:''}`);
+    commit();
+  };
+}
+
+/* ---------- hero / character sheet ---------- */
+function radar(T){
+  const keys = STAT_KEYS, n = keys.length, cx=150, cy=140, R=100;
+  const v = keys.map(k=>T[k].total), max = Math.max(20, ...v);
+  const pt = (i,f) => { const a = -Math.PI/2 + i*2*Math.PI/n; return [cx+Math.cos(a)*R*f, cy+Math.sin(a)*R*f]; };
+  let g = '';
+  [.25,.5,.75,1].forEach(f=>{ g += `<polygon points="${keys.map((_,i)=>pt(i,f).join(',')).join(' ')}" fill="none" stroke="#1c2a47"/>`; });
+  keys.forEach((_,i)=>{ const [x,y]=pt(i,1); g += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#1c2a47"/>`; });
+  g += `<polygon points="${keys.map((_,i)=>pt(i, Math.max(.06, v[i]/max)).join(',')).join(' ')}" fill="rgba(139,92,255,.25)" stroke="#a37bff" stroke-width="2"/>`;
+  keys.forEach((k,i)=>{ const [x,y]=pt(i,1.2); g += `<text x="${x}" y="${y}" fill="${STATS[k].color}" font-family="Rajdhani, system-ui, sans-serif" font-weight="700" font-size="14" text-anchor="middle" dominant-baseline="middle">${STATS[k].short} ${v[i]}</text>`; });
+  return `<svg class="radar" viewBox="0 0 300 280" width="300" height="280">${g}</svg>`;
+}
+function statSheet(T, withSpend){
+  return STAT_KEYS.map(k=>{
+    const s = STATS[k], t = T[k];
+    const seg = (v,c) => v>0 ? `<i style="flex:${v};background:${c}"></i>` : '';
+    return `<div class="srow" style="--sc:${s.color}">
+      <div class="staticon">${s.icon}</div>
+      <div class="smain">
+        <div class="stop"><b>${s.name}</b><span class="seff">${s.effect}</span></div>
+        <div class="sbar">${seg(t.level,'#3b4c78')}${seg(t.alloc,'#8b5cff')}${seg(t.real,s.color)}${seg(t.gear,'#ffc94d')}</div>
+        <details class="sdet"><summary>Lv ${t.level} · Pts ${t.alloc} · Real ${t.real} · Gear ${t.gear}${t.gearRaw>t.gear?` <span class="capped">(cap ${t.gearCap})</span>`:''}</summary>
+          <div class="sparts"><div><span>Level stats</span><b>${t.level}</b></div><div><span>Allocated points</span><b>${t.alloc}</b></div>
+          ${t.parts.length ? t.parts.map(p=>`<div><span>${esc(p.label)}</span><b>+${p.value}</b></div>`).join('') : `<div><span class="muted">No real-life logs yet: ${s.source}</span><b>0</b></div>`}
+          ${t.real < t.parts.reduce((a,p)=>a+p.value,0) ? `<div><span class="muted">Diminishing returns past 30</span><b>= ${t.real}</b></div>`:''}
+          <div><span>Equipment${t.gearRaw>t.gear?` (capped at 25%)`:''}</span><b>${t.gear}</b></div></div></details>
+      </div>
+      <div class="stot">${t.total}${withSpend && S.statPoints>0 ? `<button class="spend" data-act="spend" data-id="${k}" title="Spend a point on ${s.name}">+</button>`:''}</div>
+    </div>`;
+  }).join('');
+}
+VIEWS.hero = function(){
+  const T = computeStats();
+  const bestStreak = Math.max(0, ...S.quests.map(q=>q.best||0));
+  return `<div class="grid2 hero">
+    <section class="panel herocard">
+      <div class="portrait"><img src="assets/hero.png" alt="Your character"></div>
+      <div class="heroinfo">
+        <h2>${esc(S.name)}</h2>
+        <div class="title">${pick(TITLES,S.level)} · Rank ${pick(RANKS,S.level)} · Level ${S.level}</div>
+        ${radar(T)}
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-h"><div><h3>Stats</h3><div class="sub">Level + points + real life + gear</div></div>
+        ${S.statPoints>0?`<span class="chip pts">✦ ${S.statPoints} point${S.statPoints>1?'s':''} to spend</span>`:''}</div>
+      <div class="slegend"><span><i style="background:#3b4c78"></i>Level</span><span><i style="background:#8b5cff"></i>Points</span><span><i style="background:linear-gradient(90deg,#ff6b6b,#3ddc97,#4fb3ff)"></i>Real life</span><span><i style="background:#ffc94d"></i>Gear</span></div>
+      ${statSheet(T, true)}
+      <div class="nums">
+        <div class="num"><b>${S.totalQuests}</b><span>Quests completed</span></div>
+        <div class="num"><b>${S.logs.length}</b><span>Activities logged</span></div>
+        <div class="num"><b>${S.totalXp}</b><span>Total EXP</span></div>
+        <div class="num"><b>${bestStreak}</b><span>Best daily streak</span></div>
+      </div>
+    </section>
+  </div>`;
+};
+
+/* ---------- shop ---------- */
+VIEWS.shop = function(){
+  const items = S.rewards.map(r=>`<div class="reward">
+      <div class="rt">${esc(r.title)}</div><div class="rc">🪙 ${r.cost}</div>
+      <div class="row"><button class="btn" data-act="buy" data-id="${r.id}" ${S.gold<r.cost?'disabled':''}>Claim</button>
+      <button class="btn ghost" data-act="editReward" data-id="${r.id}" title="Edit">✎</button></div></div>`).join('');
+  return `<section class="panel">
+    <div class="panel-h"><div><h3>Real-life rewards</h3><div class="sub">Treats you set yourself. You have <b style="color:var(--gold)">🪙 ${S.gold}</b></div></div>
+    <button class="btn" data-act="addReward">＋ New</button></div>
+    <div class="shopgrid">${items || '<div class="empty">No rewards yet.</div>'}</div></section>`;
+};
+
+/* ---------- journal ---------- */
+function heatmap(){
+  const weeks = 20, today = new Date(), start = new Date(today);
+  start.setDate(today.getDate() - (weeks-1)*7 - today.getDay());
+  let cells = '', tk = dayKey(today);
+  for (let d = new Date(start); d <= today; d.setDate(d.getDate()+1)) {
+    const k = dayKey(d), c = S.history[k]||0, l = c===0?0:c<=2?1:c<=4?2:c<=7?3:4;
+    cells += `<i data-l="${l}" class="${k===tk?'today':''}" title="${k}: ${c}"></i>`;
+  }
+  return `<div class="heat">${cells}</div>`;
+}
+VIEWS.journal = function(){
+  const achs = ACH.map(a=>{ const got=S.achievements[a.id];
+    return `<div class="ach ${got?'got':'locked'}" title="${got?'Unlocked '+new Date(got).toLocaleDateString():'Locked'}"><div class="ai">${a.icon}</div><div><b>${a.name}</b><span>${a.desc}</span></div></div>`; }).join('');
+  const log = S.log.slice(0,80).map(l=>`<div><span class="${l.cls}">${esc(l.text)}</span><time>${new Date(l.t).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</time></div>`).join('');
+  return `<div class="grid2">
+    <div style="display:grid;gap:14px;align-content:start">
+      <section class="panel"><div class="panel-h"><h3>Activity</h3><span class="sub">Last 20 weeks</span></div>${heatmap()}</section>
+      <section class="panel"><div class="panel-h"><h3>Achievements</h3><span class="sub">${Object.keys(S.achievements).length}/${ACH.length} · +25 G each</span></div><div class="achs">${achs}</div></section>
+    </div>
+    <section class="panel"><div class="panel-h"><h3>System Log</h3></div><div class="log">${log || '<div class="empty">Your story starts with your first quest.</div>'}</div></section>
+  </div>`;
+};
+
+/* ---------- modals ---------- */
+function openQuestForm(q, type='todo'){
+  const isNew = !q;
+  const f = q ? {...q} : {type, title:'', notes:'', diff:'normal', stat:'foc', pos:true, neg:false};
+  const draw = () => openModal(`
+    <h3>${isNew?'New quest':'Edit quest'}</h3>
+    <div class="field"><label>Title</label><input id="fTitle" value="${esc(f.title)}" maxlength="120" placeholder="e.g. Go for a 20 minute run"></div>
+    <div class="field"><label>Type</label><div class="seg types">
+      ${[['daily','Daily'],['habit','Habit'],['todo','One-time']].map(([k,l])=>`<button data-f="type" data-v="${k}" class="${f.type===k?'on':''}">${l}</button>`).join('')}</div></div>
+    <div class="field"><label>Difficulty</label><div class="seg">
+      ${Object.entries(DIFF).map(([k,d])=>`<button data-f="diff" data-v="${k}" class="${f.diff===k?'on':''}">${d.label}<br><small style="color:var(--muted)">${d.xp} XP</small></button>`).join('')}</div></div>
+    <div class="field"><label>Trains stat</label><div class="statpick">
+      ${STAT_KEYS.map(k=>`<button data-f="stat" data-v="${k}" class="${f.stat===k?'on':''}" style="--sc:${STATS[k].color}">${STATS[k].icon} ${STATS[k].short}</button>`).join('')}</div></div>
+    ${f.type==='habit'?`<div class="field"><label>Habit direction</label><div class="checkrow">
+      <label><input type="checkbox" id="fPos" ${f.pos?'checked':''}> Good (+ gives EXP)</label>
+      <label><input type="checkbox" id="fNeg" ${f.neg?'checked':''}> Bad (− costs HP)</label></div></div>`:''}
+    <div class="field"><label>Notes</label><textarea id="fNotes" rows="2" maxlength="500">${esc(f.notes||'')}</textarea></div>
+    ${!isNew && q.type==='daily' ? `<div class="sub" style="color:var(--muted);font-size:12px">Current streak ${q.streak} · best ${q.best||0} · done ${q.count||0}×</div>`:''}
+    <div class="mrow">${isNew?'':'<button class="btn danger" id="fDel">Delete</button>'}<span class="spacer"></span>
+      <button class="btn ghost" data-act="close">Cancel</button><button class="btn" id="fSave">${isNew?'Create':'Save'}</button></div>`);
+  const sync = () => {
+    f.title = $('fTitle').value; f.notes = $('fNotes').value;
+    const p = $('fPos'), n = $('fNeg'); if (p){ f.pos=p.checked; f.neg=n.checked; }
+  };
+  const bind = () => {
+    const m = $('modal');
+    m.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{ sync(); if (b.dataset.f==='stat') f.statTouched=true; f[b.dataset.f]=b.dataset.v; draw(); bind(); });
+    const t = $('fTitle');
+    t.onkeydown = e=>{ if(e.key==='Enter') $('fSave').click(); };
+    if (isNew) t.oninput = ()=>{ if (!f.statTouched) { const g = guessStat(t.value); if (g!==f.stat){ f.stat=g; m.querySelectorAll('[data-f="stat"]').forEach(b=>b.classList.toggle('on', b.dataset.v===g)); } } };
+    $('fSave').onclick = ()=>{
+      sync(); const title = f.title.trim();
+      if (!title) { t.classList.add('shake'); t.focus(); return; }
+      if (f.type==='habit' && !f.pos && !f.neg) f.pos = true;
+      if (isNew) S.quests.push({id:uid(), type:f.type, title, notes:f.notes, diff:f.diff, stat:f.stat, pos:f.pos, neg:f.neg, done:false, streak:0, best:0, count:0, today:0, created:Date.now()});
+      else {
+        if (q.type!==f.type){ q.done=false; q.streak=0; q.award=null; }
+        Object.assign(q, {type:f.type, title, notes:f.notes, diff:f.diff, stat:f.stat, pos:f.pos, neg:f.neg});
+      }
+      save(); closeModal(); render();
+    };
+    const del = $('fDel');
+    if (del) del.onclick = ()=>{ if (del.dataset.sure){ S.quests = S.quests.filter(x=>x.id!==q.id); save(); closeModal(); render(); } else { del.dataset.sure=1; del.textContent='Really delete?'; } };
+  };
+  draw(); bind();
+}
+function openRewardForm(r){
+  const isNew = !r;
+  openModal(`<h3>${isNew?'New reward':'Edit reward'}</h3>
+    <div class="field"><label>Reward</label><input id="rTitle" value="${esc(r?r.title:'')}" maxlength="100" placeholder="e.g. Movie night"></div>
+    <div class="field"><label>Cost (gold)</label><input id="rCost" type="number" inputmode="numeric" min="1" max="99999" value="${r?r.cost:50}"></div>
+    <div class="sub" style="color:var(--muted);font-size:12px">Tip: an Easy quest earns ~3 G, Normal ~8 G, Hard ~15 G, Epic ~35 G.</div>
+    <div class="mrow">${isNew?'':'<button class="btn danger" id="rDel">Delete</button>'}<span class="spacer"></span>
+      <button class="btn ghost" data-act="close">Cancel</button><button class="btn" id="rSave">${isNew?'Create':'Save'}</button></div>`);
+  $('rSave').onclick = ()=>{
+    const title = $('rTitle').value.trim(), cost = Math.max(1, Math.round(+$('rCost').value||0));
+    if (!title) return $('rTitle').focus();
+    if (isNew) S.rewards.push({id:uid(), title, cost}); else Object.assign(r, {title, cost});
+    save(); closeModal(); render();
+  };
+  const del = $('rDel');
+  if (del) del.onclick = ()=>{ if (del.dataset.sure){ S.rewards = S.rewards.filter(x=>x.id!==r.id); save(); closeModal(); render(); } else { del.dataset.sure=1; del.textContent='Really delete?'; } };
+}
+function openSettings(){
+  openModal(`<h3>Settings</h3>
+    <div class="field"><label>Your name</label><input id="sName" value="${esc(S.name)}" maxlength="30"></div>
+    <div class="field"><label>Backup</label><div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn ghost" id="sExport">Export save</button>
+      <button class="btn ghost" id="sImport">Import save</button>
+      <input type="file" id="sFile" accept="application/json,.json" style="display:none"></div></div>
+    <div class="sysmsg"><b>How it works</b><ul>
+      <li>Complete quests to earn EXP and gold. Log real-life activity to grow your stats.</li>
+      <li>Each level gives +1 to all six stats and 1 free point to spend.</li>
+      <li>Dailies build streaks: +5% rewards per streak day (max +50%).</li>
+      <li>Missed dailies at midnight cost HP. At 0 HP you faint and lose half your current EXP and a quarter of your gold.</li>
+      <li>Your save lives on this device. Export it now and then.</li></ul></div>
+    <div class="mrow"><button class="btn danger" id="sReset">Reset everything</button><span class="spacer"></span>
+      <button class="btn ghost" data-act="close">Close</button><button class="btn" id="sSave">Save</button></div>`);
+  $('sSave').onclick = ()=>{ S.name = $('sName').value.trim() || 'Player'; save(); closeModal(); render(); };
+  $('sExport').onclick = ()=>{
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));
+    a.download = `chud-leveling-save-${dayKey()}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  };
+  $('sImport').onclick = ()=>$('sFile').click();
+  $('sFile').onchange = e=>{
+    const file = e.target.files[0]; if (!file) return;
+    file.text().then(t=>{ const d = JSON.parse(t); if (!d || !Array.isArray(d.quests)) throw 0; S = migrate(d); save(); closeModal(); render(); renderSoundBtn(); toast('Save imported', `Welcome back, ${S.name}`); })
+      .catch(()=>toast('Import failed','That file is not a CHUD Leveling save.'));
+  };
+  const rs = $('sReset');
+  rs.onclick = ()=>{ if (rs.dataset.sure){ S = freshState(); save(); closeModal(); render(); renderSoundBtn(); } else { rs.dataset.sure=1; rs.textContent='Click again to wipe all progress'; } };
+}
+function showLevelUp(oldLevel, oldRank){
+  const newRank = pick(RANKS,S.level), newTitle = pick(TITLES,S.level), oldTitle = pick(TITLES,oldLevel), gained = S.level - oldLevel;
+  sfx.level();
+  const draw = () => {
+    const T = computeStats();
+    openModal(`<div class="levelup">
+      <div class="big">LEVEL UP</div>
+      <div class="n">${S.level}</div>
+      <p>+${gained} to all six stats · HP fully restored</p>
+      ${newRank!==oldRank?`<div class="sysmsg">Rank up! <b>${oldRank} → ${newRank}</b></div>`:''}
+      ${newTitle!==oldTitle?`<div class="sysmsg">New title earned: <b>${newTitle}</b></div>`:''}
+      ${S.statPoints>0 ? `<h4 class="pickh">Choose a stat for your free point <span>(${S.statPoints} left)</span></h4>
+        <div class="lvpick">${STAT_KEYS.map(k=>`<button class="lvstat" data-lv="${k}" style="--sc:${STATS[k].color}"><span>${STATS[k].icon}</span><b>${STATS[k].short}</b><em>${T[k].total}</em><small>${STATS[k].effect}</small></button>`).join('')}</div>
+        <div class="mrow" style="justify-content:center"><button class="btn ghost" data-act="close">Save for later</button></div>`
+      : `<div class="mrow" style="justify-content:center"><button class="btn" data-act="close">Continue</button></div>`}
+    </div>`, S.statPoints>0);
+    $('modal').querySelectorAll('[data-lv]').forEach(b=>b.onclick=()=>{
+      const k = b.dataset.lv; if (S.statPoints<=0) return;
+      S.statPoints--; S.alloc[k]++; sfx.done(); save(); render(); draw();
+    });
+  };
+  draw();
+}
+function showDailyReport(rep){
+  sfx.hurt(); shakePlayer();
+  openModal(`<h3>Daily Report</h3>
+    <div class="sysmsg">${rep.gap>1?`You were away for ${rep.gap} days. `:''}You didn't finish ${rep.missed.length} daily quest${rep.missed.length===1?'':'s'}:
+      <ul>${rep.missed.map(m=>`<li>${esc(m)}</li>`).join('')}</ul></div>
+    <p style="color:var(--hp);font-weight:600">−${rep.dmg} HP</p>
+    ${rep.fainted?`<div class="sysmsg" style="border-color:#6b1f35">💀 You fainted. Lost ${rep.fainted.lostXp} EXP and ${rep.fainted.lostGold} G. HP restored, so get back up.</div>`:''}
+    <p style="color:var(--muted)">A new day has started. Your dailies have reset.</p>
+    <div class="mrow"><button class="btn" data-act="close">Start the day</button></div>`, true);
+}
+function showFaint(f){
+  queueModal(()=>openModal(`<h3>You fainted</h3><div class="sysmsg">💀 Your HP hit zero. You lost ${f.lostXp} EXP and ${f.lostGold} G.<br>HP has been restored. Get back up.</div>
+    <div class="mrow"><button class="btn" data-act="close">Get back up</button></div>`, true));
+}
+
+/* ---------- PWA ---------- */
+let deferredInstall = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+function updateInstallBtn(){ $('installBtn').classList.toggle('show', !isStandalone() && !!(deferredInstall || isIOS())); }
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; updateInstallBtn(); });
+window.addEventListener('appinstalled', () => { deferredInstall = null; updateInstallBtn(); toast('Installed', 'CHUD Leveling is on your home screen.'); });
+const devHost = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !/[?&]sw\b/.test(location.search);
+if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !devHost) {
+  window.addEventListener('load', () => {
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
+    // a new version took over: reload once so every file comes from the same version
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !window.__reloading) { window.__reloading = true; location.reload(); } });
+  });
+}
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch(e){}
+
+/* ---------- boot ---------- */
+load();
+renderSoundBtn();
+updateInstallBtn();
+render();
+function dayCheck(){ const rep = processDay(); if (rep) { render(); queueModal(()=>showDailyReport(rep)); } }
+dayCheck();
+setInterval(()=>{ if (S.lastDay !== dayKey()) dayCheck(); }, 30000);

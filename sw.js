@@ -1,10 +1,14 @@
 // CHUD Leveling service worker: makes the app work offline.
-// Bump VERSION whenever you change any app file so phones pick up the update.
+// Bump VERSION whenever you change any app file so installed copies pick up the update.
 const VERSION = 'chud-v2';
 const APP_FILES = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './css/app.css',
+  './js/data.js',
+  './js/core.js',
+  './js/ui.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
@@ -15,7 +19,10 @@ const APP_FILES = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(APP_FILES)).then(() => self.skipWaiting()));
+  // cache:'reload' skips the browser HTTP cache so a new version never mixes in stale files
+  e.waitUntil(caches.open(VERSION)
+    .then(c => c.addAll(APP_FILES.map(u => new Request(u, {cache:'reload'}))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -31,27 +38,21 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // The page itself: try the network first so updates show up, fall back to cache offline.
-  if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req)
-        .then(res => { const copy = res.clone(); caches.open(VERSION).then(c => c.put('./index.html', copy)); return res; })
-        .catch(() => caches.match('./index.html'))
-    );
+  // App files come from this version's cache so every file matches. A new VERSION replaces them all at once.
+  if (url.origin === self.location.origin) {
+    const key = req.mode === 'navigate' ? './index.html' : req;
+    e.respondWith(caches.open(VERSION).then(c => c.match(key, {ignoreSearch: req.mode === 'navigate'}).then(hit => hit || fetch(req).then(res => {
+      if (res.ok) c.put(req, res.clone());
+      return res;
+    }))).catch(() => caches.match('./index.html')));
     return;
   }
 
-  // Google Fonts and app files: serve from cache, refresh in the background.
-  const isFont = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
-  if (url.origin === self.location.origin || isFont) {
-    e.respondWith(
-      caches.match(req).then(cached => {
-        const network = fetch(req).then(res => {
-          if (res && (res.ok || res.type === 'opaque')) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
-          return res;
-        }).catch(() => cached);
-        return cached || network;
-      })
-    );
+  // Google Fonts: serve from cache, refresh in the background.
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    e.respondWith(caches.open(VERSION).then(c => c.match(req).then(hit => {
+      const net = fetch(req).then(res => { if (res && (res.ok || res.type === 'opaque')) c.put(req, res.clone()); return res; }).catch(() => hit);
+      return hit || net;
+    })));
   }
 });
