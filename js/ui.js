@@ -17,6 +17,13 @@ function toast(title, msg){
   const t = document.createElement('div'); t.className='toast'; t.innerHTML = `<b>${esc(title)}</b>${esc(msg)}`;
   $('toasts').appendChild(t); setTimeout(()=>{ t.style.transition='opacity .4s'; t.style.opacity=0; setTimeout(()=>t.remove(),400); }, 3600);
 }
+/* a toast with one button (stays a little longer so there's time to tap it) */
+function toastAction(title, msg, label, fn){
+  const t = document.createElement('div'); t.className='toast withact'; t.innerHTML = `<div><b>${esc(title)}</b>${esc(msg)}</div><button class="btn">${esc(label)}</button>`;
+  const gone = () => { t.style.transition='opacity .4s'; t.style.opacity=0; setTimeout(()=>t.remove(),400); };
+  t.querySelector('button').onclick = () => { gone(); fn(); };
+  $('toasts').appendChild(t); setTimeout(gone, 7000);
+}
 function shakePlayer(){ const p=$('player'); p.classList.remove('shake'); void p.offsetWidth; p.classList.add('shake'); }
 const modalQueue = [];
 function openModal(html, lock=false){
@@ -104,9 +111,18 @@ const ACTIONS = {
     const it = itemById(id) || cosById(id), price = it ? priceOf(it.cost) : 0;
     if (!buyItem(id)) return;
     floatAt(el, `−${price} G`, '#ffc94d'); sfx.buy();
-    toast('Purchased', `${it.icon} ${it.name}${it.slot && S.equip[it.slot]===id ? ' (equipped)' : ''}`);
+    if (it.slot) toastAction('Purchased', `${it.icon} ${it.name}`, 'Equip now', () => ACTIONS.equipNow(id));
+    else toast('Purchased', `${it.icon} ${it.name}`);
     applyStyle(); commit();
   },
+  /* "Equip now" after a purchase: equip it and jump to the Hero tab to see it on the character */
+  equipNow(id){
+    if (!itemById(id) || !S.inventory.includes(id)) return;
+    if (S.equip[itemById(id).slot] !== id) equipItem(id);
+    sfx.equip(); applyStyle(); closeModal(); tab = 'hero'; try { localStorage.setItem('chud.tab', 'hero'); } catch(e){}
+    commit(); window.scrollTo(0, 0);
+  },
+  invSelect(id){ invSel = invSel === id ? null : id; render(); },
   equip(id){ if (equipItem(id)) { sfx.equip(); applyStyle(); commit(); } },
   gearSlot(slot){ shopTab = 'gear'; ACTIONS.tab('shop'); },
   slotPick(slot){ openSlotPicker(slot); },
@@ -151,6 +167,7 @@ document.addEventListener('click', e=>{
 });
 document.addEventListener('keydown', e=>{
   if (e.key==='Escape' && !$('modal').dataset.lock) closeModal();
+  if ((e.key==='Enter' || e.key===' ') && e.target.matches('[role=button][data-act]')) { e.preventDefault(); e.target.click(); }
   if (e.key==='Enter' && e.target.matches('.quick input')) {
     const t = e.target.value.trim(); if (!t) return;
     const type = e.target.dataset.type;
@@ -357,6 +374,7 @@ VIEWS.hero = function(){
       <div class="slegend"><span><i style="background:#3b4c78"></i>Level</span><span><i style="background:#8b5cff"></i>Points</span><span><i style="background:linear-gradient(90deg,#ff6b6b,#3ddc97,#4fb3ff)"></i>Real life</span><span><i style="background:#ffc94d"></i>Gear</span></div>
       ${statSheet(T, true)}
     </section>
+    ${inventoryPanel()}
     <section class="panel span2">
       <div class="panel-h"><div><h3>Milestones</h3><div class="sub">Permanent unlocks earned in real life</div></div>
         <span class="sub">${Object.keys(S.milestones).length}/${MILESTONES.length}</span></div>
@@ -412,7 +430,7 @@ function itemCard(it, T){
     <div class="iico">${it.icon}</div>
     <div class="ibody"><b>${it.name}</b><div class="itier">${tr.name} ${SLOTS[it.slot].name}</div><div class="istats">${statText(it.stats)}</div></div>
     <div class="iact">${owned
-      ? `<button class="btn ${eq?'ghost':''}" data-act="equip" data-id="${it.id}">${eq?'Unequip':'Equip'}</button>`
+      ? `<span class="ownedtag ${eq?'on':''}">${eq?'✓ Equipped':'Owned'}</span>`
       : `<div>${priceTag(it.cost, T)}</div><button class="btn" data-act="buyItem" data-id="${it.id}" ${S.gold<p?'disabled':''}>Buy</button>`}</div>
   </div>`;
 }
@@ -489,6 +507,38 @@ function gearRow(it, open){
     <div class="iact"><button class="btn ${eq?'ghost':''}" data-act="gearToggle" data-id="${it.id}">${eq?'Unequip':'Equip'}</button></div></div>`;
 }
 const ownedIn = slot => S.inventory.map(itemById).filter(i => i && i.slot === slot).sort((a,b) => b.tier - a.tier || b.cost - a.cost);
+/* ---------- hero: inventory (everything you own, grouped by slot) ---------- */
+let invSel = null;       // the item whose comparison is open
+/* all six stats before -> after for equipping `it` (or unequipping it, if it's on) */
+function compareBlock(it){
+  const eq = S.equip[it.slot] === it.id, cur = computeStats(), nxt = statsWith(it.slot, eq ? null : it.id);
+  const old = itemById(S.equip[it.slot]);
+  const title = eq ? `If you unequip ${esc(it.name)}` : old ? `If you swap ${esc(old.name)} for ${esc(it.name)}` : `If you equip ${esc(it.name)}`;
+  const cells = STAT_KEYS.map(k => { const d = nxt[k].total - cur[k].total, cap = !eq && nxt[k].gearRaw > nxt[k].gear;
+    return `<div class="cmpc ${d>0?'up':d<0?'down':''}" style="--sc:${STATS[k].color}"><span>${STATS[k].short}</span><b>${cur[k].total}${d ? ` → ${nxt[k].total}` : ''}</b><em>${d>0?'+':d<0?'−':''}${d?Math.abs(d):'–'}${cap?'*':''}</em></div>`; }).join('');
+  const capped = !eq && STAT_KEYS.some(k => nxt[k].gearRaw > nxt[k].gear);
+  return `<div class="cmpbox"><div class="cmpt">${title}</div><div class="cmpg">${cells}</div>${capped ? `<div class="cmpn">* the gear bonus is capped at 25% of that stat</div>` : ''}</div>`;
+}
+function invRow(it){
+  const eq = S.equip[it.slot] === it.id, sel = invSel === it.id, tr = TIERS[it.tier];
+  return `<div class="grow inv ${eq?'eq':''} ${sel?'sel':''}" style="--tc:${tr.color}">
+    <div class="gmain" data-act="invSelect" data-id="${it.id}" role="button" tabindex="0" aria-expanded="${sel}">
+      <div class="iico">${it.icon}</div>
+      <div class="ibody"><b>${it.name}</b><div class="itier">${tr.name}${eq?' · equipped':''}</div><div class="istats">${statText(it.stats)}</div></div></div>
+    <div class="iact"><button class="btn ${eq?'ghost':''}" data-act="gearToggle" data-id="${it.id}">${eq?'Unequip':'Equip'}</button></div>
+    ${sel ? compareBlock(it) : ''}</div>`;
+}
+function inventoryPanel(){
+  const total = S.inventory.map(itemById).filter(Boolean).length;
+  const groups = SLOT_ORDER.map(slot => { const list = ownedIn(slot);
+    return `<h4 class="slh">${SLOTS[slot].icon} ${SLOTS[slot].plural} <span class="muted">· ${list.length} owned</span></h4>
+      ${list.length ? `<div class="invlist">${list.map(invRow).join('')}</div>` : `<div class="empty small">None yet.</div>`}`; }).join('');
+  return `<section class="panel span2">
+    <div class="panel-h"><div><h3>Inventory</h3><div class="sub">Tap an item to compare it with what you have on. The shop only sells; equip here.</div></div>
+      <button class="btn ghost" data-act="goShop">Shop</button></div>
+    ${total ? groups : `<div class="empty">You don't own any gear yet. Buy some in the shop or win it from the daily gate.</div>`}
+  </section>`;
+}
 function openSlotPicker(slot){
   const list = ownedIn(slot), cur = itemById(S.equip[slot]);
   openModal(`<h3>${SLOTS[slot].icon} ${SLOTS[slot].name}</h3>

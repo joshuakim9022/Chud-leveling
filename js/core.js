@@ -154,7 +154,7 @@ function buyItem(id){
   const price = priceOf(it.cost); if (owned || S.gold < price) return false;
   S.gold -= price;
   if (isCos) { S.cosmetics.push(id); S.style[it.kind] = id; }
-  else { S.inventory.push(id); if (!S.equip[it.slot]) S.equip[it.slot] = id; }
+  else S.inventory.push(id);                 // the shop only buys; equipping happens on the Hero tab
   addLog(`Bought ${it.name}  −${price} G`, '');
   return true;
 }
