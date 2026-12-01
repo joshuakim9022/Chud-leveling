@@ -109,6 +109,9 @@ const ACTIONS = {
   },
   equip(id){ if (equipItem(id)) { sfx.equip(); applyStyle(); commit(); } },
   gearSlot(slot){ shopTab = 'gear'; ACTIONS.tab('shop'); },
+  slotPick(slot){ openSlotPicker(slot); },
+  goShop(){ closeModal(); shopTab = 'gear'; ACTIONS.tab('shop'); },
+  gearToggle(id){ if (!equipItem(id)) return; sfx.equip(); applyStyle(); closeModal(); commit(); },
   enterGate(){ startGate(false); },
   logDel(id, el){
     if (!el.dataset.sure) { el.dataset.sure = 1; el.textContent = 'Delete?'; el.classList.add('sure'); setTimeout(()=>{ if (el.isConnected){ delete el.dataset.sure; el.textContent='✕'; el.classList.remove('sure'); } }, 2500); return; }
@@ -341,7 +344,7 @@ VIEWS.hero = function(){
   const bestStreak = Math.max(0, ...S.quests.map(q=>q.best||0));
   return `<div class="grid2 hero">
     <section class="panel herocard">
-      <div class="paperdoll"><div class="stage"><img class="hero-img" src="${heroImg()}" alt="Your character"></div></div>
+      ${paperdoll()}
       <div class="heroinfo">
         <h2>${esc(S.name)}</h2>
         <div class="title">${pick(TITLES,S.level)} · Rank ${pick(RANKS,S.level)} · Level ${S.level}</div>
@@ -354,7 +357,6 @@ VIEWS.hero = function(){
       <div class="slegend"><span><i style="background:#3b4c78"></i>Level</span><span><i style="background:#8b5cff"></i>Points</span><span><i style="background:linear-gradient(90deg,#ff6b6b,#3ddc97,#4fb3ff)"></i>Real life</span><span><i style="background:#ffc94d"></i>Gear</span></div>
       ${statSheet(T, true)}
     </section>
-    ${equipPanel(T)}
     <section class="panel span2">
       <div class="panel-h"><div><h3>Milestones</h3><div class="sub">Permanent unlocks earned in real life</div></div>
         <span class="sub">${Object.keys(S.milestones).length}/${MILESTONES.length}</span></div>
@@ -428,7 +430,7 @@ VIEWS.shop = function(){
   const sub = [['gear','Equipment'],['cos','Cosmetics'],['rewards','Rewards']].map(([k,l])=>`<button class="${shopTab===k?'on':''}" data-act="shopTab" data-id="${k}">${l}</button>`).join('');
   let body = '';
   if (shopTab==='gear') {
-    body = Object.keys(SLOTS).map(slot=>`<h4 class="slh">${SLOTS[slot].icon} ${SLOTS[slot].name}s</h4>
+    body = SLOT_ORDER.map(slot=>`<h4 class="slh">${SLOTS[slot].icon} ${SLOTS[slot].plural}</h4>
       <div class="items">${ITEMS.filter(i=>i.slot===slot).map(i=>itemCard(i,T)).join('')}</div>`).join('')
       + `<p class="muted" style="font-size:12px">Gear can add at most 25% of a stat's total. Past the cap it stops helping, so real life and levels stay your main source of power.</p>`;
   } else if (shopTab==='cos') {
@@ -452,13 +454,48 @@ function applyStyle(){
   r.setProperty('--accent', c.accent); r.setProperty('--accent2', c.accent2);
   r.setProperty('--hero-filter', [e.glow?`drop-shadow(0 0 10px ${e.glow})`:''].filter(Boolean).join(' ') || 'brightness(1)');
 }
-function equipPanel(T){
-  return `<section class="panel">
-    <div class="panel-h"><div><h3>Equipment</h3><div class="sub">Gear adds up to 25% of a stat</div></div><button class="btn ghost" data-act="tab" data-id="shop">Shop</button></div>
-    <div class="slots">${Object.keys(SLOTS).map(slot=>{ const it = itemById(S.equip[slot]);
-      return `<div class="slot ${it?'':'empty'}" ${it?`style="--tc:${TIERS[it.tier].color}"`:''} data-act="gearSlot" data-id="${slot}">
-        <div class="iico">${it?it.icon:SLOTS[slot].icon}</div><div><b>${it?it.name:'Empty'}</b><div class="itier">${SLOTS[slot].name}</div>${it?`<div class="istats">${statText(it.stats)}</div>`:''}</div></div>`; }).join('')}</div>
-  </section>`;
+/* ---------- hero: paper doll (character + equipped gear + slots) ---------- */
+/* Gear layers sit in the same box as the character PNG (see js/gearart.js), so they line up at any size. */
+function stageHtml(){
+  const L = GEARART.layers(S.equip);
+  const layer = l => `<img class="layer gl t${l.tier}" src="${l.url}" alt="" style="--tc:${TIERS[l.tier].color}">`;
+  return `<div class="stage">${L.filter(l=>l.z==='back').map(layer).join('')}<img class="hero-img" src="${heroImg()}" alt="Your character">${L.filter(l=>l.z==='front').map(layer).join('')}</div>`;
+}
+function slotBtn(slot){
+  const it = itemById(S.equip[slot]), tr = it && TIERS[it.tier];
+  return `<button class="slot-btn ${it?'has':''}" data-act="slotPick" data-id="${slot}" ${it?`style="--tc:${tr.color}" title="${esc(it.name)}"`:`title="Empty ${SLOTS[slot].name} slot"`}>
+    <span class="si">${it?it.icon:SLOTS[slot].icon}</span><span class="sl">${SLOTS[slot].name}</span></button>`;
+}
+function paperdoll(){
+  return `<div class="paperdoll"><div class="pd-col">${slotBtn('head')}${slotBtn('armor')}</div>${stageHtml()}<div class="pd-col">${slotBtn('weapon')}${slotBtn('accessory')}</div></div>`;
+}
+
+/* ---------- gear: comparison + rows (used by the slot picker and the inventory) ---------- */
+/* totals as they would be with `id` (or nothing) in `slot`, after the 25% gear cap */
+function statsWith(slot, id){ const prev = S.equip[slot]; S.equip[slot] = id; const T = computeStats(); S.equip[slot] = prev; return T; }
+function compareDeltas(slot, id){
+  const cur = computeStats(), nxt = statsWith(slot, id);
+  return STAT_KEYS.map(k => ({k, d: nxt[k].total - cur[k].total, cap: nxt[k].gearRaw > nxt[k].gear})).filter(x => x.d !== 0);
+}
+const deltaChips = ds => ds.length
+  ? ds.map(x => `<span class="dchip ${x.d>0?'up':'down'}" title="${STATS[x.k].name}${x.cap?' (gear cap reached)':''}">${x.d>0?'+':'−'}${Math.abs(x.d)} ${STATS[x.k].short}${x.cap?'*':''}</span>`).join('')
+  : `<span class="dchip same">no change</span>`;
+function gearRow(it, open){
+  const eq = S.equip[it.slot] === it.id, tr = TIERS[it.tier];
+  const cmp = eq ? '' : `<div class="dcmp"><span class="muted">vs ${S.equip[it.slot] ? esc(itemById(S.equip[it.slot]).name) : 'empty slot'}:</span> ${deltaChips(compareDeltas(it.slot, it.id))}</div>`;
+  return `<div class="grow ${eq?'eq':''}" style="--tc:${tr.color}">
+    <div class="iico">${it.icon}</div>
+    <div class="ibody"><b>${it.name}</b><div class="itier">${tr.name} ${SLOTS[it.slot].name}${eq?' · equipped':''}</div><div class="istats">${statText(it.stats)}</div>${cmp}</div>
+    <div class="iact"><button class="btn ${eq?'ghost':''}" data-act="gearToggle" data-id="${it.id}">${eq?'Unequip':'Equip'}</button></div></div>`;
+}
+const ownedIn = slot => S.inventory.map(itemById).filter(i => i && i.slot === slot).sort((a,b) => b.tier - a.tier || b.cost - a.cost);
+function openSlotPicker(slot){
+  const list = ownedIn(slot), cur = itemById(S.equip[slot]);
+  openModal(`<h3>${SLOTS[slot].icon} ${SLOTS[slot].name}</h3>
+    <div class="sub" style="color:var(--muted);font-size:12px;margin:-8px 0 10px">${cur ? `Equipped: ${cur.icon} ${esc(cur.name)}` : 'Nothing equipped'}. Green is better, red is worse, compared with what you have on.</div>
+    <div class="glist">${list.length ? list.map(i => gearRow(i)).join('')
+      : `<div class="empty">You don't own any ${SLOTS[slot].plural.toLowerCase()} yet.</div>`}</div>
+    <div class="mrow">${list.length ? '' : '<button class="btn" data-act="goShop">Visit the shop</button>'}<span class="spacer"></span><button class="btn ghost" data-act="close">Close</button></div>`);
 }
 
 /* ---------- daily gate ---------- */
@@ -525,7 +562,7 @@ function startGate(force){
   if (!force && gateStatus().state !== 'ready') return;
   S.gate.lastRun = dayKey(); S.gate.runs++; save();   // one gate per day, even if the run is abandoned
   const aura = styleOf('effect');
-  GATE.start({T:computeStats(), gate:S.gate.num, unlocks:gateUnlocks(), outfit:styleOf('outfit').img, aura:aura.color||null,
+  GATE.start({T:computeStats(), gate:S.gate.num, unlocks:gateUnlocks(), outfit:styleOf('outfit').img, aura:aura.color||null, layers:GEARART.layers(S.equip),
     onEnd:gateRewards, onClose:()=>{ applyStyle(); renderSoundBtn(); commit(); }});
 }
 

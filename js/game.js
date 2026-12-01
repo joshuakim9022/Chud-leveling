@@ -194,7 +194,7 @@ const GATE = (() => {
     let dx = R.moveX, dy = R.moveY; if (!dx && !dy) { dx = R.player.flipX ? -1 : 1; dy = 0; }
     const d = Math.hypot(dx,dy); R.dash = {vx:dx/d*P.speed*3.4, vy:dy/d*P.speed*3.4, until:now()+200};
     R.invuln = Math.max(R.invuln, now()+380);
-    for (let i=0;i<5;i++) sc.time.delayedCall(i*35, () => { if (!R) return; const gh = sc.add.image(R.player.x, R.player.y, 'hero').setScale(R.player.scale).setFlipX(R.player.flipX).setAlpha(.45).setTint(0x9fd4ff).setDepth(R.player.depth-1); sc.tweens.add({targets:gh, alpha:0, duration:260, onComplete:()=>gh.destroy()}); });
+    for (let i=0;i<5;i++) sc.time.delayedCall(i*35, () => { if (!R) return; const gh = sc.add.image(R.player.x, R.player.y, R.heroKey).setScale(R.player.scale).setFlipX(R.player.flipX).setAlpha(.45).setTint(0x9fd4ff).setDepth(R.player.depth-1); sc.tweens.add({targets:gh, alpha:0, duration:260, onComplete:()=>gh.destroy()}); });
   }
 
   /* ---------- textures (drawn in code so no art files are needed) ---------- */
@@ -229,6 +229,25 @@ const GATE = (() => {
 
   /* ---------- scene ---------- */
   function preload(){ sc = this; this.load.image('hero', `assets/hero-sprite${opts.outfit||''}.png`); }
+  /* Bake the equipped gear into the sprite. Gear art lives on a 92x320 grid (see js/gearart.js); the sprite
+     PNG is the same picture at half size. Compose at the big size, then box-filter down to the sprite's
+     size so the player keeps the exact same dimensions and hitbox as before. At 66px tall on screen the
+     gear reads as colour and silhouette (helm, armour tint, weapon), not fine detail. */
+  function composePlayerTexture(scene){
+    const layers = opts.layers || [];
+    if (!layers.length || typeof GEARART === 'undefined') return 'hero';
+    const base = scene.textures.get('hero').getSourceImage(), bw = base.width, bh = base.height;
+    const big = document.createElement('canvas'); big.width = GEARART.W; big.height = GEARART.H;
+    const x = big.getContext('2d');
+    x.imageSmoothingEnabled = false; layers.filter(l => l.z === 'back').forEach(l => x.drawImage(l.canvas, 0, 0));
+    x.imageSmoothingEnabled = true; x.drawImage(base, 0, 0, big.width, big.height);
+    x.imageSmoothingEnabled = false; layers.filter(l => l.z === 'front').forEach(l => x.drawImage(l.canvas, 0, 0));
+    const out = document.createElement('canvas'); out.width = bw; out.height = bh;
+    const o = out.getContext('2d'); o.imageSmoothingEnabled = true; o.imageSmoothingQuality = 'high'; o.drawImage(big, 0, 0, bw, bh);
+    if (scene.textures.exists('herogear')) scene.textures.remove('herogear');
+    scene.textures.addCanvas('herogear', out);
+    return 'herogear';
+  }
   function create(){
     sc = this; makeTextures(this);
     const cam = this.cameras.main;
@@ -243,7 +262,8 @@ const GATE = (() => {
     this.physics.world.setBounds(R.bounds.x, R.bounds.y, R.bounds.w, R.bounds.h);
     cam.setBounds(0, 0, W, H);
     // player
-    const pl = this.physics.add.sprite(W/2, H/2, 'hero');
+    R.heroKey = composePlayerTexture(this);
+    const pl = this.physics.add.sprite(W/2, H/2, R.heroKey);
     pl.setScale(66/pl.height); pl.setOrigin(.5, .9);
     pl.body.setSize(pl.width*.7, pl.height*.3).setOffset(pl.width*.15, pl.height*.62);
     pl.setCollideWorldBounds(true);

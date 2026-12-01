@@ -401,3 +401,25 @@ body.in-gate{overflow:hidden}
 .volrow .btn{flex:none; min-width:96px}
 .volrow input[type=range]{padding:0; border:none; background:transparent; accent-color:var(--accent); height:28px; box-shadow:none}
 .volrow span{flex:none; width:40px; text-align:right; color:var(--muted); font-size:12px}
+
+/* ===== paper doll: gear layers + slots ===== */
+.pd-col{display:grid; gap:clamp(8px,2.4vw,14px); align-content:center; flex:none}
+.slot-btn{width:clamp(50px,15vw,68px); aspect-ratio:1; border-radius:12px; border:2px dashed var(--line2); background:var(--panel2); display:grid; place-items:center; align-content:center; gap:1px; padding:0}
+.slot-btn .si{font-size:clamp(20px,6vw,26px); line-height:1; opacity:.4}
+.slot-btn .sl{font-size:9px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted)}
+.slot-btn.has{border-style:solid; border-color:var(--tc); background:color-mix(in srgb, var(--tc) 14%, var(--panel2)); box-shadow:0 0 12px color-mix(in srgb, var(--tc) 38%, transparent)}
+.slot-btn.has .si{opacity:1}
+.slot-btn:hover,.slot-btn:active{border-color:var(--accent)}
+.stage .layer{image-rendering:pixelated}
+.gl.t3{filter:drop-shadow(0 0 2px var(--tc))}
+.gl.t4{filter:drop-shadow(0 0 2px var(--tc)) drop-shadow(0 0 5px var(--tc))}
+.gl.t5{filter:drop-shadow(0 0 2px var(--tc)) drop-shadow(0 0 6px var(--tc)); animation:glowp 2.2s ease-in-out infinite}
+@keyframes glowp{50%{filter:drop-shadow(0 0 3px var(--tc)) drop-shadow(0 0 11px var(--tc))}}
+
+/* ===== gear rows + stat comparison ===== */
+.glist{display:grid; gap:8px; max-height:min(60vh,460px); overflow:auto; padding:2px}
+.grow{display:grid; grid-template-columns:44px 1fr auto; gap:10px; align-items:center; padding:10px; border-radius:12px; background:var(--panel2); border:1px solid var(--line); border-left:3px solid var(--tc,var(--line2)); text-align:left}
+.grow.eq{box-shadow:inset 0 0 0 1px var(--tc), 0 0 12px color-mix(in srgb, var(--tc) 28%, transparent)}
+.dcmp{display:flex; flex-wrap:wrap; gap:4px 5px; align-items:center; margin-top:5px; font-size:11px}
+.dchip{padding:1px 7px; border-radius:99px; font-weight:700; font-size:11px; border:1px solid currentColor}
+.dchip.up{color:#3ddc97; background:rgba(61,220,151,.1)} .dchip.down{color:#ff5c7a; background:rgba(255,92,122,.1)} .dchip.same{color:var(--muted); font-weight:500}

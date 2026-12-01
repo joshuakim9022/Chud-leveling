@@ -9,6 +9,7 @@ const APP_FILES = [
   './js/data.js',
   './js/audio.js',
   './js/core.js',
+  './js/gearart.js',
   './js/game.js',
   './js/ui.js',
   './lib/phaser.min.js',

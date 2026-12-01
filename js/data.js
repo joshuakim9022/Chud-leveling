@@ -135,9 +135,22 @@ const MILESTONES = [
 
 /* ---- shop: equipment (stat boosts) ----
    Gear can add at most ~25% of a stat's total (see computeStats), so real life + levels stay the main source of power. */
-const SLOTS = {weapon:{name:'Weapon', icon:'🗡️'}, armor:{name:'Armor', icon:'🛡️'}, accessory:{name:'Accessory', icon:'💍'}};
+/* 'armor' is the chest slot; the key stays 'armor' so existing saves keep working. */
+const SLOTS = {
+  head:{name:'Head', plural:'Headgear', icon:'🪖'}, armor:{name:'Chest', plural:'Chest armor', icon:'🛡️'},
+  weapon:{name:'Weapon', plural:'Weapons', icon:'🗡️'}, accessory:{name:'Accessory', plural:'Accessories', icon:'💍'},
+};
+const SLOT_ORDER = ['head', 'armor', 'weapon', 'accessory'];
 const TIERS = {1:{name:'Common',color:'#9aa7c7'}, 2:{name:'Uncommon',color:'#3ddc97'}, 3:{name:'Rare',color:'#4fb3ff'}, 4:{name:'Epic',color:'#b48cff'}, 5:{name:'Legendary',color:'#ffb43a'}};
 const ITEMS = [
+  {id:'h1', slot:'head', tier:1, icon:'🧢', name:'Training Cap',          cost:80,   stats:{agi:2}},
+  {id:'h2', slot:'head', tier:1, icon:'🎓', name:'Scholar Cap',           cost:90,   stats:{int:2, foc:1}},
+  {id:'h3', slot:'head', tier:2, icon:'🥷', name:'Ninja Hood',            cost:270,  stats:{agi:4, foc:1}},
+  {id:'h4', slot:'head', tier:2, icon:'🎗️', name:'Focus Band',            cost:250,  stats:{foc:4, int:1}},
+  {id:'h5', slot:'head', tier:3, icon:'🪖', name:'Steel Helm',            cost:600,  stats:{vit:7, str:1}},
+  {id:'h6', slot:'head', tier:3, icon:'🧙', name:'Sage Hat',              cost:620,  stats:{int:7, foc:2}},
+  {id:'h7', slot:'head', tier:4, icon:'🐂', name:'Horned Warhelm',        cost:1400, stats:{str:11, vit:2}},
+  {id:'h8', slot:'head', tier:5, icon:'😇', name:'Halo of Clarity',       cost:3200, stats:{foc:16, int:4}},
   {id:'w1', slot:'weapon', tier:1, icon:'🥊', name:'Training Gloves',      cost:80,   stats:{str:2}},
   {id:'w2', slot:'weapon', tier:1, icon:'🪄', name:'Apprentice Wand',      cost:90,   stats:{int:2, foc:1}},
   {id:'w3', slot:'weapon', tier:2, icon:'🤜', name:'Iron Knuckles',        cost:250,  stats:{str:4}},
