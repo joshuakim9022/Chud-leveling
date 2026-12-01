@@ -2,7 +2,7 @@
 
 A leveling game for real life. Complete real quests to earn EXP, log what you actually do to grow your stats, and spend those stats in a daily action gate.
 
-Play: **https://joshuakim9022.github.io/ascend/**
+Play: **https://joshuakim9022.github.io/Chud-leveling/**
 
 Install it as an app: open the site on your phone and tap **Install** (Android) or **Share → Add to Home Screen** (iPhone). Works offline. Progress is saved on your device; use Settings → Export to back it up.
 
