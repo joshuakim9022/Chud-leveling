@@ -43,8 +43,8 @@ const GATE = (() => {
   function derive(T, u){
     const has = id => u.passive.includes(id);
     const p = {
-      dmg:      6 + T.str.total*0.9,
-      maxHp:    60 + T.vit.total*6,
+      dmg:      8 + T.str.total*1.0,
+      maxHp:    80 + T.vit.total*6,
       regen:    0.15 + T.vit.total*0.05,
       speed:    Math.min(330, 150 + T.agi.total*2.2),
       dodge:    Math.min(.35, T.agi.total*0.005),
@@ -54,7 +54,7 @@ const GATE = (() => {
       spellPower: 1 + T.int.total*0.035,
       cdr:      Math.min(.5, T.int.total*0.007),
       allies:   Math.min(6, Math.floor(T.cha.total/10)) + (has('socialite')?1:0),
-      fireInt:  700, shots:1, pierce:0, pickup:70, blades:0, knock:30,
+      fireInt:  650, shots:1, pierce:0, pickup:90, blades:0, knock:30,
     };
     if (has('irongrip')) { p.dmg *= 1.15; p.knock = 140; }
     if (has('ironlungs')) p.speed *= 1.08;
@@ -280,7 +280,8 @@ const GATE = (() => {
     if (R.t >= GATE_RUN.maxSec) return finish(false, 'The gate collapsed before the Gatekeeper fell.');
     spawnTick(dt);
     // auto attack
-    if (time >= R.nextShot) { const tgt = nearest(pl.x, pl.y-20, P.range); if (tgt) { fire(tgt); R.nextShot = time + P.fireInt; } }
+    if (time >= R.nextShot) { const bs = R.boss && R.boss.active && Phaser.Math.Distance.Between(pl.x, pl.y-20, R.boss.x, R.boss.y) < P.range ? R.boss : null;   // the boss gets priority
+      const tgt = bs || nearest(pl.x, pl.y-20, P.range); if (tgt) { fire(tgt); R.nextShot = time + P.fireInt; } }
     // enemies
     forEnemies(e => {
       const dx = pl.x - e.x, dy = (pl.y-16) - e.y, d = Math.hypot(dx,dy) || 1;
@@ -320,15 +321,15 @@ const GATE = (() => {
   }
 
   /* ---------- spawning ---------- */
-  function scaleHp(){ return (1 + .30*(opts.gate-1)) * (1 + .14*(R.wave-1)); }
+  function scaleHp(){ return (1 + .30*(opts.gate-1)) * (1 + .12*(R.wave-1)); }
   function scaleDmg(){ return (1 + .15*(opts.gate-1)) * (1 + .06*(R.wave-1)); }
   function spawnTick(dt){
     R.spawnAcc += dt;
-    let interval = Math.max(.2, 1.1 * Math.pow(.86, R.wave-1)) / (1 + .1*(opts.gate-1));
-    if (R.bossSpawned) interval *= 2.5;
+    let interval = Math.max(.3, 1.15 * Math.pow(.88, R.wave-1)) / (1 + .1*(opts.gate-1));
+    if (R.bossSpawned) interval *= 4;
     while (R.spawnAcc >= interval) {
       R.spawnAcc -= interval;
-      const batch = 1 + Math.floor(R.wave/3);
+      const batch = 1 + Math.floor((R.wave-1)/3);
       for (let i=0;i<batch;i++) spawnEnemy();
     }
   }
@@ -350,7 +351,7 @@ const GATE = (() => {
   function spawnBoss(){
     R.bossSpawned = true;
     const pl = R.player, b = sc.physics.add.sprite(pl.x, pl.y - 380, 'boss').setDepth(pl.y);
-    b.maxHp = b.hp = 1600 * (1 + .45*(opts.gate-1)); b.dmg = 22 * (1 + .15*(opts.gate-1)); b.speed = 62 + 3*(opts.gate-1);
+    b.maxHp = b.hp = 1200 * (1 + .4*(opts.gate-1)); b.dmg = 22 * (1 + .15*(opts.gate-1)); b.speed = 62 + 3*(opts.gate-1);
     b.body.setCircle(40, 15, 15); b.nextBurst = sc.time.now + 2500; b.nextCharge = sc.time.now + 6000; b.nextSummon = sc.time.now + 9000; b.state = 'chase';
     R.boss = b;
     sc.physics.add.overlap(R.player, b, () => { if (b.active) hurtPlayer(b.dmg); });
@@ -432,6 +433,7 @@ const GATE = (() => {
     R.kills++;
     burst(e.x, e.y, e.kind==='slime' ? 0x3ddc63 : e.kind==='bat' ? 0x7b4bc4 : e.kind==='hex' ? 0xc77dff : 0xc0392b, 6);
     const o = sc.add.image(e.x, e.y, 'orb').setDepth(10); o.val = e.def.xp * (e.elite ? 4 : 1); R.orbs.push(o);
+    if (R.orbs.length > 120) { const old = R.orbs.shift(); gainXp(old.val); old.destroy(); }   // cap clutter: oldest orbs auto-collect
     if (Math.random() < .015 + (e.elite ? .2 : 0)) { const h = sc.add.image(e.x+8, e.y, 'heart').setDepth(10); R.hearts.push(h); }
     e.disableBody(true, true);
   }

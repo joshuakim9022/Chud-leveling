@@ -502,7 +502,8 @@ VIEWS.gate = function(){
 };
 function gateRewards(r){
   const g = r.gate;
-  let gold = Math.round((20 + r.kills*0.4 + r.wave*15 + (r.bossReached ? 40 + 80*r.bossPct : 0) + (r.win ? 120 : 0)) * (1 + .2*(g-1)));
+  // gate 1: ~40 G for an early death, ~120 G for a deep run, ~290 G for a clear; +15% per gate
+  let gold = Math.round((10 + r.wave*8 + Math.min(80, r.kills*0.1) + (r.bossReached ? 20 + 40*r.bossPct : 0) + (r.win ? 60 : 0)) * (1 + .15*(g-1)));
   let loot = null, note = '';
   const tier = Math.min(5, Math.ceil(g/2) + (r.win ? 1 : 0));
   if (r.win || (r.wave >= 6 && Math.random() < .5)) {
