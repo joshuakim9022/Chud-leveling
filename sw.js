@@ -12,6 +12,8 @@ const APP_FILES = [
   './js/gearart.js',
   './js/heroart.js',
   './js/game.js',
+  './js/siege-data.js',
+  './js/siege.js',
   './js/ui.js',
   './lib/phaser.min.js',
   './icons/icon-192.png',
@@ -22,6 +24,7 @@ const APP_FILES = [
   './assets/hero.png',
   './assets/hero-forest.png', './assets/hero-frost.png', './assets/hero-shadow.png', './assets/hero-gold.png',
   './assets/atlas/hero.png', './assets/atlas/hero.json',
+  './assets/atlas/tower1.png', './assets/atlas/tower1.json', './assets/atlas/tower2.png', './assets/atlas/tower2.json',
 ];
 
 self.addEventListener('install', e => {

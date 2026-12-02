@@ -2,7 +2,7 @@
 
 let tab = 'quests';
 try { tab = localStorage.getItem('chud.tab') || localStorage.getItem('ascend.tab') || 'quests'; } catch(e){}
-const TABS = [['quests','⚔️','Quests'],['log','📒','Log'],['gate','🌀','Gate'],['hero','🧍','Hero'],['shop','🪙','Shop'],['journal','📜','Journal']];
+const TABS = [['quests','⚔️','Quests'],['log','📒','Log'],['gate','🌀','Gate'],['siege','🏰','Siege'],['hero','🧍','Hero'],['shop','🪙','Shop'],['journal','📜','Journal']];
 
 /* ---------- small UI helpers ---------- */
 const $ = id => document.getElementById(id);
@@ -129,6 +129,7 @@ const ACTIONS = {
   goShop(){ closeModal(); shopTab = 'gear'; ACTIONS.tab('shop'); },
   gearToggle(id){ if (!equipItem(id)) return; sfx.equip(); applyStyle(); closeModal(); commit(); },
   enterGate(){ startGate(false); },
+  playSiege(id){ startSiege(id); },
   logDel(id, el){
     if (!el.dataset.sure) { el.dataset.sure = 1; el.textContent = 'Delete?'; el.classList.add('sure'); setTimeout(()=>{ if (el.isConnected){ delete el.dataset.sure; el.textContent='✕'; el.classList.remove('sure'); } }, 2500); return; }
     deleteRealLog(id); commit();
@@ -208,7 +209,7 @@ function renderPlayer(){
     </div>`;
 }
 function renderTabs(){
-  $('tabs').innerHTML = TABS.map(([k,i,l])=>`<button class="tab ${tab===k?'on':''}" data-act="tab" data-id="${k}"><span class="ti">${i}</span><span class="tl">${l}</span>${(k==='hero'&&S.statPoints>0) || (k==='gate'&&gateStatus().state==='ready')?'<span class="dot"></span>':''}</button>`).join('');
+  $('tabs').innerHTML = TABS.map(([k,i,l])=>`<button class="tab ${tab===k?'on':''}" data-act="tab" data-id="${k}"><span class="ti">${i}</span><span class="tl">${l}</span>${(k==='hero'&&S.statPoints>0) || (k==='gate'&&gateStatus().state==='ready') || (k==='siege'&&siegeReward().state==='ready')?'<span class="dot"></span>':''}</button>`).join('');
 }
 
 /* ---------- quests ---------- */
@@ -614,6 +615,72 @@ function startGate(force){
   const aura = styleOf('effect');
   GATE.start({T:computeStats(), gate:S.gate.num, unlocks:gateUnlocks(), outfit:styleOf('outfit').img, weapon:S.equip.weapon, aura:aura.color||null,
     onEnd:gateRewards, onClose:()=>{ applyStyle(); renderSoundBtn(); commit(); }});
+}
+
+/* ---------- siege (tower defense) ---------- */
+/* playable any time; the gold + EXP reward is paid once per day, for the first finished match after the dailies are done */
+function siegeReward(){
+  const dailies = S.quests.filter(q=>q.type==='daily');
+  if (S.siege.lastReward === dayKey()) return {state:'claimed'};
+  if (!dailies.length) return {state:'nodailies'};
+  const left = dailies.filter(q=>!q.done);
+  return left.length ? {state:'locked', left:left.length} : {state:'ready'};
+}
+const starRow = n => [1,2,3].map(i=>`<span class="${i<=n?'on':''}">★</span>`).join('');
+VIEWS.siege = function(){
+  const T = computeStats(), h = SIEGE_HERO.stats(T), u = gateUnlocks(), rw = siegeReward();
+  const rwText = {
+    ready:    `<span class="good">✔ Today's reward is ready</span>: gold and EXP for your next finished match.`,
+    claimed:  `Today's reward is claimed. You can keep playing for stars; the next reward unlocks tomorrow.`,
+    locked:   `Finish today's dailies (${rw.left} left) to earn the daily reward. You can still play now.`,
+    nodailies:`Add a daily quest and finish it to earn the daily reward. You can still play now.`,
+  }[rw.state];
+  const maps = Object.entries(SIEGE_MAPS).map(([id, m]) => { const b = S.siege.best[id];
+    return `<div class="smap"><div class="smap-art"><span>🏰</span></div><div class="smap-b"><b>${esc(m.name)}</b><small>${m.waves.length} waves · boss on the last</small>
+      <div class="s-stars sm">${starRow(b ? b.stars : 0)}</div><small class="muted">${b ? (b.win ? `Best: won with ${b.lives} lives` : `Best: reached wave ${b.wave}`) : 'Not played yet'}</small></div>
+      <button class="btn big" data-act="playSiege" data-id="${id}">Play</button></div>`; }).join('');
+  const towers = Object.values(SIEGE_TOWERS).map(t => `<div class="gab"><span>${t.icon}</span><div><b>${esc(t.name)}</b> <em class="scost">🪙 ${t.cost}</em><small>${esc(t.blurb)} Paths: ${t.paths.map(p=>p.name).join(', ')}.</small></div></div>`).join('');
+  const abil = Object.values(SIEGE_HERO.abilities).filter(a=>a.has(u)).map(a=>`<div class="gab"><span>${a.icon}</span><div><b>${a.name}</b><small>${a.desc}</small></div></div>`).join('');
+  const stat = [['💥','Damage',Math.round(h.damage)],['❤️','HP',Math.round(h.maxHp)],['💚','Regen',h.regen.toFixed(1)+'/s'],['👟','Speed',Math.round(h.speed)],
+    ['✨','Ability power',Math.round(h.power*100)+'%'],['⏱️','Cooldowns','−'+Math.round(h.cdr*100)+'%'],['🎯','Crit',Math.round(h.crit*100)+'%'],['⏳','Respawn',h.respawn.toFixed(1)+'s']];
+  return `<div class="grid2">
+    <div style="display:grid;gap:14px;align-content:start">
+      <section class="panel siegep"><div class="panel-h"><div><h3>Siege</h3><div class="sub">Tower defense · defend the keep for 15 waves</div></div></div>
+        <div class="sysmsg small">${rwText}</div>
+        <div class="smaps">${maps}</div>
+        <p class="muted small">Stars come from lives left: ${SIEGE_RULES.stars[0]}+ for ★★★, ${SIEGE_RULES.stars[1]}+ for ★★. ${S.siege.wins} wins in ${S.siege.plays} matches.</p></section>
+      <section class="panel"><div class="panel-h"><h3>Towers</h3><span class="sub">Not affected by your stats</span></div><div class="gabs">${towers}</div></section>
+    </div>
+    <div style="display:grid;gap:14px;align-content:start">
+      <section class="panel"><div class="panel-h"><div><h3>Your hero</h3><div class="sub">Powered by your real-life stats</div></div></div>
+        <div class="gstats">${stat.map(([i,l,v])=>`<div><span>${i} ${l}</span><b>${v}</b></div>`).join('')}</div></section>
+      <section class="panel"><div class="panel-h"><h3>Hero abilities</h3></div><div class="gabs">${abil}</div></section>
+    </div></div>`;
+};
+function siegeEnd(r){
+  S.siege.plays++;
+  let gold = 0, xp = 0, note = '';
+  if (!r.retreat) {
+    const b = S.siege.best[r.map];
+    if (r.win) S.siege.wins++;
+    if (!b || r.stars > b.stars || (!b.win && (r.win || r.wave > b.wave)) || (r.win && r.stars === b.stars && r.lives > b.lives))
+      S.siege.best[r.map] = {stars:r.stars, wave:r.wave, win:r.win, lives:r.lives};
+    S.siege.history.unshift({date:dayKey(), map:r.map, win:r.win, stars:r.stars, wave:r.wave, lives:r.lives});
+    S.siege.history.length = Math.min(S.siege.history.length, 30);
+    const rw = siegeReward();
+    if (rw.state === 'ready') {
+      ({gold, xp} = SIEGE_RULES.reward(r));
+      S.siege.lastReward = dayKey();
+      award(xp, gold, null, `🏰 Siege ${r.win ? 'victory '+'★'.repeat(r.stars) : 'wave '+r.wave}`, false);
+      note = "Today's Siege reward. The next one unlocks tomorrow.";
+    } else note = rw.state === 'claimed' ? "Today's reward was already claimed. Stars still count." : "Finish today's dailies to earn the daily reward.";
+  } else note = 'Retreating gives no reward.';
+  save();
+  return {gold, xp, note};
+}
+function startSiege(map){
+  SIEGE.start({map, T:computeStats(), unlocks:gateUnlocks(), outfit:styleOf('outfit').img, weapon:S.equip.weapon,
+    onEnd:siegeEnd, onClose:()=>{ applyStyle(); renderSoundBtn(); commit(); }});
 }
 
 /* ---------- journal ---------- */

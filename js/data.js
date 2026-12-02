@@ -1,6 +1,6 @@
 /* CHUD Leveling: static game data. Edit these tables to tune or extend the game. */
 
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 3;
 
 const DIFF = {
   easy:  {label:'Easy',   xp:10,  gold:3,  dmg:4},

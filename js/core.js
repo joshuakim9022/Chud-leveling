@@ -33,6 +33,7 @@ function freshState(){
     inventory:[], equip:{head:null, armor:null, weapon:null, accessory:null},
     cosmetics:['o_default','c_azure','e_none'], style:{outfit:'o_default', color:'c_azure', effect:'e_none'},
     gate:{num:1, lastRun:null, runs:0, clears:0, history:[]},
+    siege:freshSiege(),
     history:{}, log:[], lastDay:dayKey(), sound:true,
     quests:[
       q('daily','Drink 8 glasses of water','easy','vit'),
@@ -53,6 +54,9 @@ function freshState(){
   };
 }
 
+/* Siege (tower defense): lastReward = day the daily reward was claimed, best[mapId] = {stars, wave, win, lives} */
+const freshSiege = () => ({lastReward:null, plays:0, wins:0, best:{}, history:[]});
+
 /* Each step upgrades a save by one version. Never drop player data. */
 const MIGRATIONS = {
   // v1 (Ascend) -> v2: six new stats, stat points, real-life logs
@@ -67,6 +71,8 @@ const MIGRATIONS = {
     d.v = 2;
     return d;
   },
+  // v2 -> v3: Siege mode progress (nothing else changes)
+  2: d => { d.siege = Object.assign(freshSiege(), d.siege); d.v = 3; return d; },
 };
 function migrate(d){
   if (!d.v) d.v = 1;
@@ -78,6 +84,7 @@ function migrate(d){
   d.equip = Object.assign({head:null, armor:null, weapon:null, accessory:null}, d.equip);   // saves from before the head slot gain it empty
   d.style = Object.assign({outfit:'o_default', color:'c_azure', effect:'e_none'}, d.style);
   d.gate = Object.assign({num:1, lastRun:null, runs:0, clears:0, history:[]}, d.gate);
+  d.siege = Object.assign(freshSiege(), d.siege); d.siege.best = d.siege.best || {};
   d.flags = d.flags || {};
   return d;
 }
