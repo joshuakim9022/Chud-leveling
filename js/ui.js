@@ -2,7 +2,23 @@
 
 let tab = 'quests';
 try { tab = localStorage.getItem('chud.tab') || localStorage.getItem('ascend.tab') || 'quests'; } catch(e){}
-const TABS = [['quests','⚔️','Quests'],['log','📒','Log'],['gate','🌀','Gate'],['siege','🏰','Siege'],['hero','🧍','Hero'],['shop','🪙','Shop'],['journal','📜','Journal']];
+/* line icons (24x24, stroked with currentColor); ico(name) returns the inline SVG */
+const ICONS = {
+  quests:'<path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6M16 16l4 4M19 21l2-2"/><path d="M9.5 17.5 21 6V3h-3L6.5 14.5"/><path d="m11 19-6-6M8 16l-4 4M5 21l-2-2"/>',
+  log:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v18M12.5 8h3M12.5 12h3"/>',
+  gate:'<circle cx="12" cy="12" r="9.5"/><path d="M12 12a1.6 1.6 0 1 1 1.6 1.6 3.4 3.4 0 1 1 3.3-3.4 5.6 5.6 0 1 1-5.4-5.6"/>',
+  siege:'<path d="M4 21V9h3V6h2v3h2V6h2v3h2V6h2v3h3v12z"/><path d="M10 21v-4a2 2 0 0 1 4 0v4M4 13h16"/>',
+  hero:'<circle cx="12" cy="5" r="2.5"/><path d="M12 8.5v7m0 0-3.5 6m3.5-6 3.5 6M6.5 11.5l5.5-2.5 5.5 2.5"/>',
+  shop:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.5" stroke-opacity=".55"/><path d="M12 9v6"/>',
+  journal:'<path d="M18 17V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2h4"/><path d="M7 5v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2H11v2a2 2 0 0 1-4 0"/><path d="M10.5 8h4M10.5 12h4"/>',
+  sound:'<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+  mute:'<path d="M11 5 6 9H3v6h3l5 4z"/><path d="m16 9 5 6M21 9l-5 6"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+};
+const ico = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]||''}</svg>`;
+/* tab id, icon, label, icon colour */
+const TABS = [['quests','quests','Quests','#e8f6ff'],['log','log','Log','#ffd34d'],['gate','gate','Gate','#8c9bff'],['siege','siege','Siege','#ff7ab8'],
+  ['hero','hero','Hero','#ff9f43'],['shop','shop','Shop','#ffc94d'],['journal','journal','Journal','#ffb35c']];
 
 /* ---------- small UI helpers ---------- */
 const $ = id => document.getElementById(id);
@@ -186,30 +202,33 @@ function render(){
   renderPlayer(); renderTabs();
   $('view').innerHTML = (VIEWS[tab] || VIEWS.quests)();
 }
-function renderSoundBtn(){ $('soundBtn').textContent = AUDIO.muted ? '🔇' : '🔊'; }
+function renderSoundBtn(){ $('soundBtn').innerHTML = ico(AUDIO.muted ? 'mute' : 'sound'); $('soundBtn').setAttribute('aria-pressed', String(!AUDIO.muted)); }
 function renderPlayer(){
   const need = xpToNext(S.level), mhp = maxHpFor(S.level), streak = activeStreak(S);
   $('player').innerHTML = `
-    <div class="avatar" data-act="tab" data-id="hero"><img src="${heroImg()}" alt=""><span class="rbadge" title="Rank">${pick(RANKS,S.level)}</span></div>
-    <div style="min-width:0">
+    <button class="avatar" data-act="tab" data-id="hero" title="Open your hero" aria-label="Open your hero"><span class="hex"><span class="hex-img" style="background-image:url(${heroImg()})"></span></span></button>
+    <div class="pmain">
       <div class="pname">
         <h2 data-act="rename" title="Click to rename">${esc(S.name)}</h2>
-        <span class="title">${pick(TITLES,S.level)} · Rank ${pick(RANKS,S.level)}</span>
+        <span class="title">${pick(TITLES,S.level)} • Rank ${pick(RANKS,S.level)}</span>
       </div>
       <div class="bars">
-        <div class="bar xp"><i style="width:${Math.min(100,S.xp/need*100)}%"></i><span><b>EXP</b><span style="position:static;padding:0">${S.xp} / ${need}</span></span></div>
-        <div class="bar hp"><i style="width:${Math.max(0,S.hp/mhp*100)}%"></i><span><b>HP</b><span style="position:static;padding:0">${Math.max(0,S.hp)} / ${mhp}</span></span></div>
+        <div class="bar xp"><i style="width:${Math.min(100,S.xp/need*100)}%"></i><span><b>EXP</b><em>${S.xp} / ${need}</em></span></div>
+        <div class="bar hp"><i style="width:${Math.max(0,S.hp/mhp*100)}%"></i><span><b>HP</b><em>${Math.max(0,S.hp)} / ${mhp}</em></span></div>
       </div>
     </div>
     <div class="pstats">
       <div class="lvl">LEVEL <b>${S.level}</b></div>
-      <div><span class="chip gold">🪙 ${S.gold}</span></div>
-      <div><span class="chip fire" title="Days in a row with at least one quest done">🔥 ${streak}</span>
-        ${S.statPoints>0?`<span class="chip pts" data-act="tab" data-id="hero" title="Unspent stat points">✦ ${S.statPoints}</span>`:''}</div>
+      <span class="chip gold" title="Gold"><span class="coin"></span>${S.gold}</span>
+      <div class="pchips"><span class="chip fire" title="Days in a row with at least one quest done">🔥 ${streak}</span>
+        ${S.statPoints>0?`<button class="chip pts" data-act="tab" data-id="hero" title="Unspent stat points: spend them on the Hero tab">+${S.statPoints}</button>`:''}</div>
     </div>`;
 }
 function renderTabs(){
-  $('tabs').innerHTML = TABS.map(([k,i,l])=>`<button class="tab ${tab===k?'on':''}" data-act="tab" data-id="${k}"><span class="ti">${i}</span><span class="tl">${l}</span>${(k==='hero'&&S.statPoints>0) || (k==='gate'&&gateStatus().state==='ready') || (k==='siege'&&siegeReward().state==='ready')?'<span class="dot"></span>':''}</button>`).join('');
+  $('tabs').innerHTML = TABS.map(([k,i,l,c])=>{
+    const dot = (k==='hero'&&S.statPoints>0) || (k==='gate'&&gateStatus().state==='ready') || (k==='siege'&&siegeReward().state==='ready');
+    return `<button class="tab ${tab===k?'on':''}" data-act="tab" data-id="${k}" style="--tic:${c}" ${tab===k?'aria-current="page"':''}><span class="ti">${ico(i)}</span><span class="tl">${l}</span>${dot?'<span class="dot" aria-label="needs attention"></span>':''}</button>`;
+  }).join('');
 }
 
 /* ---------- quests ---------- */
@@ -218,18 +237,18 @@ function questCard(q){
   const r = q.done && q.award ? {xp:q.award.xp, mult:1} : rewardFor(q);
   const meta = [
     `<span class="tag ${q.diff}">${DIFF[q.diff].label}</span>`,
-    `<span class="tag">${st.icon} ${st.short}</span>`,
+    `<span class="tag stat" style="--tc2:${st.color}">${st.icon} ${st.short}</span>`,
     q.type==='habit' ? '' : `<span class="tag">+${r.xp} XP</span>`,
-    q.type==='daily' && q.streak>0 ? `<span class="tag" style="color:#ff9f43">🔥 ${q.streak}${r.mult>1?` · ×${r.mult.toFixed(2)}`:''}</span>` : '',
-    q.type==='habit' && q.today ? `<span class="tag" style="color:${q.today>0?'#3ddc97':'#ff5c7a'}">today ${q.today>0?'+':''}${q.today}</span>` : '',
+    q.type==='daily' && q.streak>0 ? `<span class="tag streak">🔥 ${q.streak}${r.mult>1?` · ×${r.mult.toFixed(2)}`:''}</span>` : '',
+    q.type==='habit' && q.today ? `<span class="tag" style="--tc2:${q.today>0?'#3ddc97':'#ff5c7a'}">today ${q.today>0?'+':''}${q.today}</span>` : '',
   ].join('');
-  const body = `<div class="qb" data-act="edit" data-id="${q.id}"><div class="qt">${esc(q.title)}</div><div class="qm">${meta}</div></div>`;
+  const body = `<div class="qb" data-act="edit" data-id="${q.id}" title="Edit"><div class="qt">${esc(q.title)}</div><div class="qm">${meta}</div></div>`;
   if (q.type==='habit') {
-    return `<div class="q" style="--sc:${st.color}">${body}<div class="hbtns">
-      <button class="hb plus" data-act="plus" data-id="${q.id}" ${q.pos?'':'disabled'} title="Did it">+</button>
-      <button class="hb minus" data-act="minus" data-id="${q.id}" ${q.neg?'':'disabled'} title="Slipped up">−</button></div></div>`;
+    return `<div class="q card" style="--sc:${st.color};--cc:${st.color}">${body}<div class="hbtns">
+      <button class="hb plus" data-act="plus" data-id="${q.id}" ${q.pos?'':'disabled'} title="Did it" aria-label="Did it">+</button>
+      <button class="hb minus" data-act="minus" data-id="${q.id}" ${q.neg?'':'disabled'} title="Slipped up" aria-label="Slipped up">−</button></div></div>`;
   }
-  return `<div class="q ${q.done?'done':''}" style="--sc:${st.color}"><button class="check" data-act="toggle" data-id="${q.id}" title="Complete">${q.done?'✓':''}</button>${body}</div>`;
+  return `<div class="q card ${q.done?'done':''}" style="--sc:${st.color};--cc:${st.color}"><button class="check" data-act="toggle" data-id="${q.id}" title="Complete" aria-label="${q.done?'Mark not done':'Complete'}">${q.done?'✓':''}</button>${body}</div>`;
 }
 VIEWS.quests = function(){
   const dailies = S.quests.filter(q=>q.type==='daily');
@@ -238,18 +257,19 @@ VIEWS.quests = function(){
   const done    = S.quests.filter(q=>q.type==='todo' && q.done).sort((a,b)=>(b.doneAt||0)-(a.doneAt||0));
   const dDone = dailies.filter(q=>q.done).length;
   const col = (type, title, sub, items, emptyMsg, extra='') => `
-    <section class="panel">
-      <div class="panel-h"><div><h3>${title}</h3><div class="sub">${sub}</div></div><button class="iconbtn" data-act="add" data-id="${type}" title="New ${title}">＋</button></div>
-      <div class="quick"><input data-type="${type}" placeholder="Quick add… press Enter" maxlength="120" enterkeyhint="done"></div>
+    <section class="panel qcol">
+      <div class="panel-h"><div><h3>${title}</h3><div class="sub">${sub}</div></div><button class="iconbtn sm" data-act="add" data-id="${type}" title="New ${title.toLowerCase()} (all options)" aria-label="New ${title.toLowerCase()} with all options">${ico('plus')}</button></div>
+      <div class="quick"><input data-type="${type}" placeholder="Quick add... press Enter" maxlength="120" enterkeyhint="done" aria-label="Quick add to ${title}"></div>
       <div class="list">${items.length ? items.map(questCard).join('') : `<div class="empty">${emptyMsg}</div>`}</div>
       ${extra}
     </section>`;
   return `<div class="cols">
-    ${col('daily','Daily Quests', `${dDone}/${dailies.length} done · reset at midnight`, dailies, 'No dailies yet. Add something you want to do every day.')}
+    ${col('daily','Daily Quests', `${dDone}/${dailies.length} done • reset at midnight`, dailies, 'No dailies yet. Add something you want to do every day.')}
     ${col('habit','Habits', 'Tap + for good, − for bad', habits, 'Add habits you want to build or break.')}
     ${col('todo','Quests', 'One-time tasks', todos, 'Nothing on the board. Add a quest!',
-      done.length ? `<details class="done-list"><summary>Completed (${done.length})</summary><div class="list" style="margin-top:8px">${done.slice(0,30).map(questCard).join('')}</div>
-      <div style="text-align:right;margin-top:8px"><button class="btn ghost" data-act="clearDone">Clear completed</button></div></details>` : '')}
+      `<button class="addbox" data-act="add" data-id="todo"><span class="ab-h">${ico('plus')} New Bounty</span><span class="ab-c"><i>${ico('plus')}</i>Add a Quest</span></button>`
+      + (done.length ? `<details class="done-list"><summary>Completed (${done.length})</summary><div class="list">${done.slice(0,30).map(questCard).join('')}</div>
+      <div class="mrow" style="margin-top:8px"><button class="btn ghost" data-act="clearDone">Clear completed</button></div></details>` : ''))}
   </div>`;
 };
 

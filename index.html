@@ -18,15 +18,15 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="topbar">
-    <div class="logo">CHUD LEVELING</div>
-    <div style="display:flex;gap:8px">
-      <button class="iconbtn" data-act="install" id="installBtn" title="Install CHUD Leveling on this device">⤓ INSTALL</button>
-      <button class="iconbtn" data-act="sound" id="soundBtn" title="Toggle sound">🔊</button>
-      <button class="iconbtn" data-act="settings" title="Settings">⚙️</button>
+  <header class="topbar">
+    <h1 class="logo">CHUD LEVELING</h1>
+    <div class="topbtns">
+      <button class="iconbtn" data-act="install" id="installBtn" title="Install CHUD Leveling on this device"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg>INSTALL</button>
+      <button class="iconbtn" data-act="sound" id="soundBtn" title="Toggle sound" aria-label="Toggle sound"></button>
+      <button class="iconbtn" data-act="settings" title="Settings" aria-label="Settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
     </div>
-  </div>
-  <section class="player" id="player"></section>
+  </header>
+  <section class="panel player" id="player"></section>
   <nav class="tabs" id="tabs"></nav>
   <main id="view"></main>
 </div>
