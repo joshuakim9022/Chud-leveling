@@ -13,7 +13,7 @@ Live: https://joshuakim9022.github.io/Chud-leveling/ (GitHub Pages, `main` branc
 | File | Job |
 |---|---|
 | `index.html` | Shell. Script order matters: `data → audio → core → gearart → heroart → game → siege-data → siege → ui` |
-| `css/app.css` | All styles (appended in sections per feature) |
+| `css/app.css` | All styles: tokens, components, then one numbered section per screen (see "UI design system"). `js/embers.js` loads after `ui.js` |
 | `js/data.js` | Pure data: stats, log types, achievements, milestones, shop items, cosmetics, slots. **Add content here** |
 | `js/audio.js` | Procedural sound (`sfx.<id>()`, `AUDIO` settings). No audio files |
 | `js/core.js` | Save/load + migrations, stat maths (`computeStats`), rewards, shop logic, day rollover |
@@ -22,12 +22,14 @@ Live: https://joshuakim9022.github.io/Chud-leveling/ (GitHub Pages, `main` branc
 | `js/game.js` | The daily gate (Phaser 3). Tunables at the top and in `derive()` |
 | `js/siege-data.js` | Siege content: rules, enemies, maps + waves, towers + upgrade paths, hero tuning. **Add Siege content here** |
 | `js/siege.js` | Siege engine (Phaser 3): illustrated map + layout, waves, towers, blockers, hero, HUD and menus |
-| `js/ui.js` | Screens (`VIEWS.*`), modals, `ACTIONS` (click handlers keyed by `data-act`), PWA install |
+| `js/ui.js` | Screens (`VIEWS.*`), modals, `ACTIONS` (click handlers keyed by `data-act`), line icons (`ICONS`, `ico()`), PWA install |
+| `js/embers.js` | Decorative ember particles behind the app (one canvas, see "UI design system") |
+| `fonts/` | Chakra Petch, Rajdhani, Inter as woff2 so they work offline (licence in `fonts/LICENSE.txt`) |
 | `sw.js` | Offline cache. **Bump `VERSION` and list new files in `APP_FILES` on every release** |
 | `lib/phaser.min.js` | Phaser 3.80.1, vendored so the gate works offline. Do not load from a CDN |
 | `assets/` | `hero.png` (183x640, the Hero tab paper doll) plus recolours (`-forest/-frost/-shadow/-gold`); `siege-map.webp` (the Siege map). `hero-sprite*.png` are no longer used |
 | `assets/atlas/` | Texture atlases (PNG + Phaser JSON) made by `tools/sprite-sheet.ps1`: `hero`, `tower1`, `tower2` |
-| `art-src/` | Original green-screen sprite sheets (kept for re-processing; not cached by the service worker) |
+| `art-src/` | Original green-screen sprite sheets (kept for re-processing) and `ui-mockup.webp` (the UI design reference). Not cached by the service worker |
 | `tools/sprite-sheet.ps1` | Sheet to atlas: chroma key + despill, slicing, foot-anchored frames, Phaser JSON. Usage at the top of the file |
 
 ## Rules that keep players' saves alive
@@ -67,11 +69,22 @@ Live: https://joshuakim9022.github.io/Chud-leveling/ (GitHub Pages, `main` branc
 - **Browser preview screenshots at 125% DPI** can show a cropped, zoomed copy of the page while clicks still map to the full viewport. To look at Siege, show `game.renderer.snapshot()` as an `<img>` at 80% size, or trust coordinates over the picture.
 - **Service worker + `file://`.** Service workers don't run from a file, only over http(s) (localhost counts). A cache that lacks a new file makes installed copies break offline, so cross-check `APP_FILES` against what `index.html` loads.
 
+## UI design system (css/app.css)
+The look follows `art-src/ui-mockup.webp`: dark navy, glowing cyan frames, chamfered panels, embers. The file has numbered sections: 1 fonts, 2 tokens, 3 base + background, 4 components, 5 shell, 6 Quests, 7 other screens and modals, 8 Gate/Siege overlays.
+- **Use the tokens, not raw colours.** `--accent`/`--accent2` are overwritten at runtime by the Colors cosmetic (`applyStyle()` in ui.js), so glows and edges are `color-mix()`ed from them. Other tokens: surfaces `--fill/--fill2/--fill3`, `--line/--line2`, `--edge/--edge-soft/--glow`, text `--text/--muted`, meaning `--gold/--hp/--good/--bad/--fire/--pts`, fonts `--f-display` (Chakra Petch: titles, buttons), `--f-num` (Rajdhani: numbers), `--f-body` (Inter), sizes `--r*`, `--s*`, `--cut`, `--tap` (44px).
+- **Components**: `.panel` (frame is `::before`, corner brackets and the cut accent are `::after`, the shape is a `clip-path`, so nothing inside may stick out past its corners), `.card` (tinted by `--cc`), `.tag` (in-card chip, `--tc2`), `.chip` (status pill, `--chc`), `.btn` (+ `.ghost`, `.danger`, `.big`), `.iconbtn` (+ `.sm`), `.bar.xp/.hp` (striped), `.tabs/.tab`, inputs, `.empty`, `.modal`, `.toast`. Rows in section 7 (`.lrow, .item, .grow, .mstone, .gab`...) share the card look through one grouped selector; set `--cc` (stat `--sc`, tier `--tc`) to tint them.
+- **One colour per stat**, the same everywhere: STR red, VIT green, INT blue, AGI amber, FOC purple, CHA pink. They live in `STATS[k].color` (data.js) and as `--c-*` tokens; keep both in sync.
+- **Icons**: the tab bar, header and add buttons use the line icons in `ICONS` / `ico(name)` at the top of ui.js (24x24, stroked with `currentColor`). Content (stats, items, logs) keeps its emoji.
+- **Fonts are local** (`fonts/*.woff2`, latin subset). No network font requests; the service worker caches them.
+- **Embers** (`js/embers.js`): one small canvas behind the app. Stops while the tab is hidden or a game overlay is open (`body.in-gate`), and stays off with `prefers-reduced-motion`.
+- **Phones** (≤700px): the tab bar becomes a fixed bottom nav and the profile card stacks. Touch targets are at least 44px (`@media (pointer:coarse)` rules, plus `::after` hit-area extenders on the small checkbox and points pill).
+- **Siege HUD sizes**: `layout()` measures `#sHud`/`#sBar`, so bigger chips or bars shrink the map. Check both bars and rails (e.g. 844x390) after changing them.
+
 ## Shop and gear flow
 The shop only buys. Equipping happens on the Hero tab (slot buttons around the character, or the Inventory list). After a purchase the toast offers "Equip now". Stat comparisons use `statsWith(slot, id)`, which runs the real `computeStats()` with a hypothetical item, so the numbers include the gear cap and match what you get. Cosmetics (outfits, colours, auras) are still chosen in the shop.
 
 ## Deploy
 - Repo: `joshuakim9022/Chud-leveling` (renamed from `ascend`). Commit, then **ask before pushing**.
-- Release: bump `VERSION` in `sw.js` (currently `chud-v5`), add new files to `APP_FILES`, push to `main`; Pages rebuilds in about a minute. Installed copies update on the next online open and reload once.
+- Release: bump `VERSION` in `sw.js` (currently `chud-v6`), add new files to `APP_FILES`, push to `main`; Pages rebuilds in about a minute. Installed copies update on the next online open and reload once.
 - The old address `/ascend/` is a redirect page in the separate `joshuakim9022.github.io` repo (its `main` branch), not in this repo.
 - Commits use GitHub's noreply email (set repo-locally).
