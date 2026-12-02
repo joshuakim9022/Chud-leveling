@@ -161,6 +161,10 @@ const ITEMS = [
   {id:'w8', slot:'weapon', tier:4, icon:'⚒️', name:'Titan Fists',          cost:1400, stats:{str:11, vit:2}},
   {id:'w9', slot:'weapon', tier:4, icon:'🔮', name:'Archmage Orb',         cost:1450, stats:{int:11, foc:3}},
   {id:'w10',slot:'weapon', tier:5, icon:'⚡', name:'Chud Breaker',         cost:3200, stats:{str:16, foc:4}},
+  /* these three have their own swing animation on the hero sheet (see HEROART.STYLE in js/heroart.js) */
+  {id:'w11',slot:'weapon', tier:2, icon:'🔧', name:'Pipe Wrench',          cost:240,  stats:{str:3, vit:1}},
+  {id:'w12',slot:'weapon', tier:3, icon:'🏏', name:'Metal Bat',            cost:580,  stats:{str:6, agi:1}},
+  {id:'w13',slot:'weapon', tier:4, icon:'🔥', name:'Blazing Bat',          cost:1350, stats:{str:10, foc:2}},
   {id:'a1', slot:'armor',  tier:1, icon:'🧥', name:'Hoodie of Comfort',    cost:80,   stats:{vit:2}},
   {id:'a2', slot:'armor',  tier:1, icon:'🏃', name:'Track Jacket',         cost:100,  stats:{agi:2, vit:1}},
   {id:'a3', slot:'armor',  tier:2, icon:'🦺', name:'Padded Vest',          cost:250,  stats:{vit:4}},

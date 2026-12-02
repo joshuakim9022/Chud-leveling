@@ -612,7 +612,7 @@ function startGate(force){
   if (!force && gateStatus().state !== 'ready') return;
   S.gate.lastRun = dayKey(); S.gate.runs++; save();   // one gate per day, even if the run is abandoned
   const aura = styleOf('effect');
-  GATE.start({T:computeStats(), gate:S.gate.num, unlocks:gateUnlocks(), outfit:styleOf('outfit').img, aura:aura.color||null, layers:GEARART.layers(S.equip),
+  GATE.start({T:computeStats(), gate:S.gate.num, unlocks:gateUnlocks(), outfit:styleOf('outfit').img, weapon:S.equip.weapon, aura:aura.color||null,
     onEnd:gateRewards, onClose:()=>{ applyStyle(); renderSoundBtn(); commit(); }});
 }
 

@@ -149,6 +149,20 @@ const GEARART = (() => {
       body(x,[[14,96],[19,107],[17,118],[21,131],[17,143],[20,157],[17,170],[11,170],[8,157],[11,143],[7,131],[11,118],[9,107]],p.a);
       rect(x,13,102,2,62,'#ffffff'); rect(x,3,169,22,4,p.c); rect(x,12,173,4,13,p.b); disc(x,14,189,3,p.c); sparkle(x,22,112,p.a); sparkle(x,5,138,p.a);
     },
+    /* pipe wrench hanging from the hand, jaw at the bottom */
+    wrench(x,p){
+      rect(x,11,150,6,58,p.a); rect(x,11,150,2,58,lite(p.a,.3)); rect(x,15,150,2,58,dark(p.a,.3));
+      body(x,[[6,206],[22,206],[22,214],[17,214],[17,226],[22,226],[22,232],[6,232]],p.a);
+      rect(x,7,214,10,3,p.b); rect(x,8,219,8,2,dark(p.a,.4)); rect(x,10,170,8,10,p.b);
+    },
+    /* baseball bat held at the knob, barrel pointing down; p.fire adds flames along the barrel */
+    bat(x,p){
+      rect(x,12,170,4,14,p.b); disc(x,14,170,3.2,p.b);
+      body(x,[[11,184],[17,184],[20,230],[19,246],[9,246],[8,230]],p.a);
+      rect(x,12,186,1,56,lite(p.a,.5));
+      if (p.fire) { poly(x,[[8,246],[4,226],[9,234],[10,214],[14,230],[18,210],[19,232],[24,222],[20,246]],p.fire);
+        poly(x,[[10,246],[9,234],[13,238],[15,226],[17,240],[18,246]],lite(p.fire,.55)); }
+    },
   };
 
   /* ---- accessories ---- */
@@ -182,6 +196,7 @@ const GEARART = (() => {
     w1:['gloves',{a:'#e23b3b',b:'#ffffff'}], w2:['wand',{a:'#7b4a2a',g:'#8be9ff'}], w3:['knuckles',{a:'#9aa7c7',b:'#5d6b8f'}], w4:['tome',{a:'#2f5fb8',c:'#ffc94d'}], w5:['bow',{a:'#8a5a2b',b:'#4a3018'}],
     w6:['knuckles',{a:'#b8c4de',b:'#6b7aa0',long:1}], w7:['staff',{a:'#5a3d8a',b:'#ffd166',g:'#7df0ff'}], w8:['knuckles',{a:'#d9a441',b:'#8a5a1e',long:1,spikes:1}],
     w9:['orb',{a:'#6a2fd1',b:'#a36bff',c:'#efe0ff'}], w10:['blade',{a:'#7df0ff',b:'#3a2b6b',c:'#ffd166'}],
+    w11:['wrench',{a:'#b4502e',b:'#7a3a22'}], w12:['bat',{a:'#c3c8d4',b:'#2a2f42'}], w13:['bat',{a:'#e0a03c',b:'#3a2416',fire:'#ff7a1a'}],
     a1:['hoodie',{a:'#6b7a99',b:'#4f5d7a'}], a2:['jacket',{a:'#2563eb',b:'#f1f5f9',c:'#cbd5e1'}], a3:['vest',{a:'#c28a3a',b:'#8a5a1e'}], a4:['gi',{a:'#2b2f4a',b:'#454b73',c:'#c0392b'}],
     a5:['plate',{a:'#9aa7c7',b:'#5d6b8f',c:'#ffd166',rivet:'#e8eefc'}], a6:['cloak',{a:'#2a1a4d',b:'#47307a',c:'#b48cff'}], a7:['dragon',{a:'#1f7a4a',b:'#2fb067',c:'#d94a3a'}], a8:['aegis',{a:'#e8d28a',b:'#fff3c4',c:'#d4a017'}],
     c1:['coin',{a:'#ffc94d',b:'#e0a82a'}], c2:['watch',{a:'#2ee6d6',b:'#2a2f42',g:'#9ffff5'}], c3:['bracelet',{cols:['#ff6b6b','#ffc94d','#3ddc97','#4fb3ff','#b48cff']}], c4:['headphones',{a:'#2a2f42',b:'#8b5cff'}],

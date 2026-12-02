@@ -4,6 +4,7 @@
      gate     gate number (difficulty)
      unlocks  {ability:[...], passive:[...], spell:[...]}
      outfit   sprite suffix ('' | '-forest' | ...)
+     weapon   equipped weapon id (picks the attack animation, see HEROART.styleOf)
      aura     aura color (number) or null
      onEnd    (result) => {gold, loot} — called once when the run ends */
 
@@ -194,7 +195,7 @@ const GATE = (() => {
     let dx = R.moveX, dy = R.moveY; if (!dx && !dy) { dx = R.player.flipX ? -1 : 1; dy = 0; }
     const d = Math.hypot(dx,dy); R.dash = {vx:dx/d*P.speed*3.4, vy:dy/d*P.speed*3.4, until:now()+200};
     R.invuln = Math.max(R.invuln, now()+380);
-    for (let i=0;i<5;i++) sc.time.delayedCall(i*35, () => { if (!R) return; const gh = sc.add.image(R.player.x, R.player.y, R.heroKey).setScale(R.player.scale).setFlipX(R.player.flipX).setAlpha(.45).setTint(0x9fd4ff).setDepth(R.player.depth-1); sc.tweens.add({targets:gh, alpha:0, duration:260, onComplete:()=>gh.destroy()}); });
+    for (let i=0;i<5;i++) sc.time.delayedCall(i*35, () => { if (!R) return; const gh = sc.add.image(R.player.x, R.player.y, R.heroKey, R.player.frame.name).setScale(R.player.scale).setFlipX(R.player.flipX).setAlpha(.45).setTint(0x9fd4ff).setDepth(R.player.depth-1); sc.tweens.add({targets:gh, alpha:0, duration:260, onComplete:()=>gh.destroy()}); });
   }
 
   /* ---------- textures (drawn in code so no art files are needed) ---------- */
@@ -228,26 +229,7 @@ const GATE = (() => {
   }
 
   /* ---------- scene ---------- */
-  function preload(){ sc = this; this.load.image('hero', `assets/hero-sprite${opts.outfit||''}.png`); }
-  /* Bake the equipped gear into the sprite. Gear art lives on a 92x320 grid (see js/gearart.js); the sprite
-     PNG is the same picture at half size. Compose at the big size, then box-filter down to the sprite's
-     size so the player keeps the exact same dimensions and hitbox as before. At 66px tall on screen the
-     gear reads as colour and silhouette (helm, armour tint, weapon), not fine detail. */
-  function composePlayerTexture(scene){
-    const layers = opts.layers || [];
-    if (!layers.length || typeof GEARART === 'undefined') return 'hero';
-    const base = scene.textures.get('hero').getSourceImage(), bw = base.width, bh = base.height;
-    const big = document.createElement('canvas'); big.width = GEARART.W; big.height = GEARART.H;
-    const x = big.getContext('2d');
-    x.imageSmoothingEnabled = false; layers.filter(l => l.z === 'back').forEach(l => x.drawImage(l.canvas, 0, 0));
-    x.imageSmoothingEnabled = true; x.drawImage(base, 0, 0, big.width, big.height);
-    x.imageSmoothingEnabled = false; layers.filter(l => l.z === 'front').forEach(l => x.drawImage(l.canvas, 0, 0));
-    const out = document.createElement('canvas'); out.width = bw; out.height = bh;
-    const o = out.getContext('2d'); o.imageSmoothingEnabled = true; o.imageSmoothingQuality = 'high'; o.drawImage(big, 0, 0, bw, bh);
-    if (scene.textures.exists('herogear')) scene.textures.remove('herogear');
-    scene.textures.addCanvas('herogear', out);
-    return 'herogear';
-  }
+  function preload(){ sc = this; HEROART.preload(this); }
   function create(){
     sc = this; makeTextures(this);
     const cam = this.cameras.main;
@@ -265,12 +247,16 @@ const GATE = (() => {
     const hud = el.root && el.root.querySelector('.g-hud');
     const padTop = Math.round((hud ? hud.getBoundingClientRect().bottom : 60) + 70), padBottom = 100;
     cam.setBounds(0, -padTop, W, H + padTop + padBottom);
-    // player
-    R.heroKey = composePlayerTexture(this);
-    const pl = this.physics.add.sprite(W/2, H/2, R.heroKey);
-    pl.setScale(66/pl.height); pl.setOrigin(.5, .9);
-    pl.body.setSize(pl.width*.7, pl.height*.3).setOffset(pl.width*.15, pl.height*.62);
+    // player: the animated hero atlas (js/heroart.js). The frame pivot is the feet, so (x, y) is the ground point.
+    R.heroKey = HEROART.prepare(this, opts.outfit);
+    R.style = HEROART.styleOf(opts.weapon); R.fx = HEROART.FX[R.style]; R.atkUntil = 0;
+    const pl = this.physics.add.sprite(W/2, H/2, R.heroKey, HEROART.FIRST);
+    const foot = pl.frame.pivotY * pl.height;          // feet, in frame pixels
+    pl.setScale(72/pl.height);
+    // a small body around the legs (about the same world size as the old sprite's), so dodging feels the same
+    pl.body.setSize(30, 44).setOffset(pl.width/2 - 15, foot - 42);
     pl.setCollideWorldBounds(true);
+    pl.play(HEROART.anim(R.heroKey, 'idle'));
     R.player = pl;
     R.shadow = this.add.image(0, 0, 'shadow').setDepth(70);
     if (opts.aura) {
@@ -309,9 +295,10 @@ const GATE = (() => {
     R.moveX = mx; R.moveY = my;
     if (R.dash && time < R.dash.until) pl.body.setVelocity(R.dash.vx, R.dash.vy);
     else { R.dash = null; pl.body.setVelocity(mx*P.speed, my*P.speed); }
-    if (mx < -.1) pl.setFlipX(true); else if (mx > .1) pl.setFlipX(false);
-    // walk bob
-    const moving = ml > .1; pl.rotation = moving ? Math.sin(time/90)*.06 : 0;
+    const moving = ml > .1, attacking = time < R.atkUntil;
+    if (!attacking) { if (mx < -.1) pl.setFlipX(true); else if (mx > .1) pl.setFlipX(false); }
+    // animation: an attack plays through, otherwise run or stand
+    if (!attacking) { const want = HEROART.anim(R.heroKey, moving ? 'run' : 'idle'); if (!pl.anims.currentAnim || pl.anims.currentAnim.key !== want) pl.play(want); }
     pl.setDepth(zOf(pl.y)); R.shadow.setPosition(pl.x, pl.y+2);
     if (R.aura) R.aura.setPosition(pl.x, pl.y-26).setDepth(zOf(pl.y)-1);
     pl.setAlpha(time < R.invuln && Math.floor(time/80)%2 ? .55 : 1);
@@ -448,12 +435,17 @@ const GATE = (() => {
   }
   function fire(t, src, ally){
     if (ally) sfx.shoot({vol:.45, rate:1.35}); else sfx.shoot();
+    if (!src) {   // the hero swings with the equipped weapon and faces the target
+      const pl = R.player; pl.setFlipX(t.x < pl.x);
+      pl.play(HEROART.anim(R.heroKey, 'attack_' + R.style), true);
+      R.atkUntil = sc.time.now + Math.min(P.fireInt*.9, HEROART.attackMs(R.style));
+    }
     const sx = src ? src.x : R.player.x, sy = src ? src.y : R.player.y - 30;
     const base = Math.atan2(t.y - sy, t.x - sx), n = ally ? 1 : P.shots;
     for (let i=0;i<n;i++) {
       const a = base + (i - (n-1)/2)*.16 + (Math.random()-.5)*P.spread;
       const b = R.bullets.get(sx, sy, 'bolt'); if (!b) return;
-      b.enableBody(true, sx, sy, true, true); b.setDepth(4000).setBlendMode('ADD').setScale(ally ? .8 : 1).setTint(ally ? 0xffd27a : 0xffffff);
+      b.enableBody(true, sx, sy, true, true); b.setDepth(4000).setBlendMode('ADD').setScale(ally ? .8 : 1).setTint(ally ? 0xffd27a : R.fx.tint);
       b.body.setCircle(5, 3, 3); b.body.setVelocity(Math.cos(a)*560, Math.sin(a)*560);
       b.life = 900; b.pierce = ally ? 0 : P.pierce; b.ally = !!ally; b.hitSet = null;
     }

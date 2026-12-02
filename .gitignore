@@ -1,2 +1,5 @@
 # local Claude tooling (points at a temp folder on this PC)
 .claude/
+
+# sprite-sheet tool debug output
+*-preview.png

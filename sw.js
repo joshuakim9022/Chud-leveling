@@ -10,6 +10,7 @@ const APP_FILES = [
   './js/audio.js',
   './js/core.js',
   './js/gearart.js',
+  './js/heroart.js',
   './js/game.js',
   './js/ui.js',
   './lib/phaser.min.js',
@@ -19,9 +20,8 @@ const APP_FILES = [
   './icons/apple-touch-icon.png',
   './icons/favicon-32.png',
   './assets/hero.png',
-  './assets/hero-sprite.png',
   './assets/hero-forest.png', './assets/hero-frost.png', './assets/hero-shadow.png', './assets/hero-gold.png',
-  './assets/hero-sprite-forest.png', './assets/hero-sprite-frost.png', './assets/hero-sprite-shadow.png', './assets/hero-sprite-gold.png',
+  './assets/atlas/hero.png', './assets/atlas/hero.json',
 ];
 
 self.addEventListener('install', e => {
