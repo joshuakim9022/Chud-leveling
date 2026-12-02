@@ -293,7 +293,7 @@ VIEWS.log = function(){
       <div class="panel-h"><div><h3>Log activity</h3><div class="sub">Real life feeds your stats. Each log also gives EXP and gold.</div></div></div>
       <div class="lgroups">${groups}</div>
     </section>
-    <div style="display:grid;gap:14px;align-content:start">
+    <div class="stack">
       <section class="panel">
         <div class="panel-h"><h3>Records</h3></div>
         <div class="nums" style="margin-top:0">
@@ -352,10 +352,10 @@ function radar(T){
   const v = keys.map(k=>T[k].total), max = Math.max(20, ...v);
   const pt = (i,f) => { const a = -Math.PI/2 + i*2*Math.PI/n; return [cx+Math.cos(a)*R*f, cy+Math.sin(a)*R*f]; };
   let g = '';
-  [.25,.5,.75,1].forEach(f=>{ g += `<polygon points="${keys.map((_,i)=>pt(i,f).join(',')).join(' ')}" fill="none" stroke="#1c2a47"/>`; });
-  keys.forEach((_,i)=>{ const [x,y]=pt(i,1); g += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#1c2a47"/>`; });
-  g += `<polygon points="${keys.map((_,i)=>pt(i, Math.max(.06, v[i]/max)).join(',')).join(' ')}" fill="rgba(139,92,255,.25)" stroke="#a37bff" stroke-width="2"/>`;
-  keys.forEach((k,i)=>{ const [x,y]=pt(i,1.2); g += `<text x="${x}" y="${y}" fill="${STATS[k].color}" font-family="Rajdhani, system-ui, sans-serif" font-weight="700" font-size="14" text-anchor="middle" dominant-baseline="middle">${STATS[k].short} ${v[i]}</text>`; });
+  [.25,.5,.75,1].forEach(f=>{ g += `<polygon points="${keys.map((_,i)=>pt(i,f).join(',')).join(' ')}" fill="none" stroke="#1d3a5e"/>`; });
+  keys.forEach((_,i)=>{ const [x,y]=pt(i,1); g += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#1d3a5e"/>`; });
+  g += `<polygon points="${keys.map((_,i)=>pt(i, Math.max(.06, v[i]/max)).join(',')).join(' ')}" style="fill:color-mix(in srgb, var(--accent) 22%, transparent);stroke:var(--accent);filter:drop-shadow(0 0 6px var(--accent))" stroke-width="2"/>`;
+  keys.forEach((k,i)=>{ const [x,y]=pt(i,1.2); g += `<text x="${x}" y="${y}" fill="${STATS[k].color}" font-family="Rajdhani, system-ui, sans-serif" font-weight="700" font-size="15" text-anchor="middle" dominant-baseline="middle">${STATS[k].short} ${v[i]}</text>`; });
   return `<svg class="radar" viewBox="0 0 300 280" width="300" height="280">${g}</svg>`;
 }
 function statSheet(T, withSpend){
@@ -392,7 +392,7 @@ VIEWS.hero = function(){
     <section class="panel">
       <div class="panel-h"><div><h3>Stats</h3><div class="sub">Level + points + real life + gear</div></div>
         ${S.statPoints>0?`<span class="chip pts">✦ ${S.statPoints} point${S.statPoints>1?'s':''} to spend</span>`:''}</div>
-      <div class="slegend"><span><i style="background:#3b4c78"></i>Level</span><span><i style="background:#8b5cff"></i>Points</span><span><i style="background:linear-gradient(90deg,#ff6b6b,#3ddc97,#4fb3ff)"></i>Real life</span><span><i style="background:#ffc94d"></i>Gear</span></div>
+      <div class="slegend"><span><i style="background:#3b4c78"></i>Level</span><span><i style="background:#8b5cff"></i>Points</span><span><i style="background:linear-gradient(90deg,#ff5d6c,#3ddc97,#4f9dff)"></i>Real life</span><span><i style="background:#ffc94d"></i>Gear</span></div>
       ${statSheet(T, true)}
     </section>
     ${inventoryPanel()}
@@ -602,7 +602,7 @@ VIEWS.gate = function(){
       ${portal}
       <p class="muted small">Gates get harder each time you clear one. Rewards: gold, plus gear on a clear or a deep run.</p>
     </section>
-    <div style="display:grid;gap:14px;align-content:start">
+    <div class="stack">
       <section class="panel"><div class="panel-h"><div><h3>Combat stats</h3><div class="sub">From your real-life stats</div></div></div>
         <div class="gstats">${GATE.describe(T, u).map(([i,l,v])=>`<div><span>${i} ${l}</span><b>${v}</b></div>`).join('')}</div></section>
       <section class="panel"><div class="panel-h"><h3>Abilities</h3></div><div class="gabs">${abil}</div>${locked?`<div class="glocks">${locked}</div>`:''}</section>
@@ -664,14 +664,14 @@ VIEWS.siege = function(){
   const stat = [['💥','Damage',Math.round(h.damage)],['❤️','HP',Math.round(h.maxHp)],['💚','Regen',h.regen.toFixed(1)+'/s'],['👟','Speed',Math.round(h.speed)],
     ['✨','Ability power',Math.round(h.power*100)+'%'],['⏱️','Cooldowns','−'+Math.round(h.cdr*100)+'%'],['🎯','Crit',Math.round(h.crit*100)+'%'],['⏳','Respawn',h.respawn.toFixed(1)+'s']];
   return `<div class="grid2">
-    <div style="display:grid;gap:14px;align-content:start">
+    <div class="stack">
       <section class="panel siegep"><div class="panel-h"><div><h3>Siege</h3><div class="sub">Tower defense · hold the base for 15 waves</div></div></div>
         <div class="sysmsg small">${rwText}</div>
         <div class="smaps">${maps}</div>
         <p class="muted small">Stars come from lives left: ${SIEGE_RULES.stars[0]}+ for ★★★, ${SIEGE_RULES.stars[1]}+ for ★★. ${S.siege.wins} wins in ${S.siege.plays} matches.</p></section>
       <section class="panel"><div class="panel-h"><h3>Towers</h3><span class="sub">Not affected by your stats</span></div><div class="gabs">${towers}</div></section>
     </div>
-    <div style="display:grid;gap:14px;align-content:start">
+    <div class="stack">
       <section class="panel"><div class="panel-h"><div><h3>Your hero</h3><div class="sub">Powered by your real-life stats</div></div></div>
         <div class="gstats">${stat.map(([i,l,v])=>`<div><span>${i} ${l}</span><b>${v}</b></div>`).join('')}</div></section>
       <section class="panel"><div class="panel-h"><h3>Hero abilities</h3></div><div class="gabs">${abil}</div></section>
@@ -719,7 +719,7 @@ VIEWS.journal = function(){
     return `<div class="ach ${got?'got':'locked'}" title="${got?'Unlocked '+new Date(got).toLocaleDateString():'Locked'}"><div class="ai">${a.icon}</div><div><b>${a.name}</b><span>${a.desc}</span></div></div>`; }).join('');
   const log = S.log.slice(0,80).map(l=>`<div><span class="${l.cls}">${esc(l.text)}</span><time>${new Date(l.t).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</time></div>`).join('');
   return `<div class="grid2">
-    <div style="display:grid;gap:14px;align-content:start">
+    <div class="stack">
       <section class="panel"><div class="panel-h"><h3>Activity</h3><span class="sub">Last 20 weeks</span></div>${heatmap()}</section>
       <section class="panel"><div class="panel-h"><h3>Achievements</h3><span class="sub">${Object.keys(S.achievements).length}/${ACH.length} · +25 G each</span></div><div class="achs">${achs}</div></section>
     </div>
@@ -800,7 +800,7 @@ function openSettings(){
       <button class="btn ghost" id="sExport">Export save</button>
       <button class="btn ghost" id="sImport">Import save</button>
       <input type="file" id="sFile" accept="application/json,.json" style="display:none"></div></div>
-    <div class="field"><label>Developer</label><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)">
+    <div class="field"><label>Developer</label><label class="devrow">
       <input type="checkbox" id="sDbg"> Siege debug overlay (road path and pad markers; G toggles it in a match)</label></div>
     <div class="sysmsg"><b>How it works</b><ul>
       <li>Complete quests to earn EXP and gold. Log real-life activity to grow your stats.</li>
