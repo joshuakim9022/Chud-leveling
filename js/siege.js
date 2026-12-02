@@ -158,6 +158,13 @@ const SIEGE = (() => {
     canvasTex('s_slash', 40, 40, x => { x.strokeStyle = '#fff'; x.lineWidth = 4; x.beginPath(); x.arc(20, 20, 15, -2.4, .3); x.stroke(); x.lineWidth = 1.5; x.beginPath(); x.arc(20, 20, 11, -2.2, .1); x.stroke(); });
     canvasTex('s_spark', 8, 8, x => ell(x, 4, 4, 3, 3, '#fff'));
     canvasTex('s_ring', 128, 64, x => { ell(x, 64, 32, 60, 28, null, '#fff', 4); ell(x, 64, 32, 54, 24, null, 'rgba(255,255,255,.3)', 8); });
+    // guardian barrier: a translucent rune wall; sword wave: a bright crescent
+    canvasTex('s_barrier', 60, 46, x => { ell(x, 30, 38, 26, 7, 'rgba(79,179,255,.25)', 'rgba(160,215,255,.9)', 1.6);
+      const g = x.createLinearGradient(0, 4, 0, 40); g.addColorStop(0, 'rgba(160,215,255,.05)'); g.addColorStop(1, 'rgba(79,179,255,.55)');
+      poly(x, [[6, 38], [6, 14], [18, 6], [42, 6], [54, 14], [54, 38]], g, 'rgba(190,230,255,.95)', 1.8);
+      x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 1.2; for (const px of [16, 30, 44]) { x.beginPath(); x.moveTo(px, 14); x.lineTo(px, 32); x.moveTo(px - 4, 22); x.lineTo(px + 4, 22); x.stroke(); } });
+    canvasTex('s_wave', 70, 60, x => { const g = x.createLinearGradient(0, 0, 70, 0); g.addColorStop(0, 'rgba(255,240,180,0)'); g.addColorStop(.6, 'rgba(255,240,180,.7)'); g.addColorStop(1, '#ffffff');
+      x.fillStyle = g; x.beginPath(); x.moveTo(10, 4); x.quadraticCurveTo(80, 30, 10, 56); x.quadraticCurveTo(46, 30, 10, 4); x.fill(); });
     canvasTex('s_orb', 14, 14, x => { const g = x.createRadialGradient(7, 7, 0, 7, 7, 7); g.addColorStop(0, '#fff'); g.addColorStop(.4, '#c9a9ff'); g.addColorStop(1, 'rgba(120,60,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 14, 14); });
     for (const k in ENEMY_ART) { const a = ENEMY_ART[k]; canvasTex('s_e_' + k, a.w, a.h, x => a.draw(x)); }
   }
@@ -181,10 +188,10 @@ const SIEGE = (() => {
     const tiles = [];
     for (let u = -span; u <= span; u++) for (let v = -span; v <= span; v++) { const p = iso(u, v); if (Math.abs(p.x) > GX || Math.abs(p.y) > GY) continue; tiles.push({u, v, x:p.x, y:p.y}); }
     tiles.sort((a, b) => a.y - b.y);
-    for (const t of tiles) put('g' + ((t.u*7 + t.v*13 + 100) % 4), t.x, t.y);
+    for (const t of tiles) put('g' + (((t.u*7 + t.v*13) % 4 + 4) % 4), t.x, t.y);
     const pathTiles = [...P.tiles].map(k => { const [u, v] = k.split(',').map(Number); return {u, v, ...iso(u, v)}; });
     for (const t of pathTiles) put('pe', t.x, t.y);
-    for (const t of pathTiles) put((t.u + t.v) % 2 ? 'p0' : 'p1', t.x, t.y);
+    for (const t of pathTiles) put(((t.u + t.v) % 2 + 2) % 2 ? 'p0' : 'p1', t.x, t.y);
     // flat decals + standing decoration, kept off the path and the build spots
     const near = (x, y) => nearestOnPath(x, y).dist;
     const nearSpot = (x, y) => def.spots.some(([u, v]) => { const s = iso(u, v); return gdist(x, y, s.x, s.y) < 64; });
@@ -250,7 +257,7 @@ const SIEGE = (() => {
       if (e.dead) continue;
       if (e.def.stomp && R.t >= e.nextStomp) { e.nextStomp = R.t + e.def.stomp.every; stomp(e); }
       const b = e.blockedBy;
-      if (b && (!b.alive() || gdist(e.x, e.y, b.x, b.y) > b.r + e.def.size + 26)) release(e);
+      if (b && (!b.alive() || (e.boss && !b.holdsBoss()) || gdist(e.x, e.y, b.x, b.y) > b.r + e.def.size + 26)) release(e);
       if (e.blockedBy) {
         if (slowFactor(e) > 0) e.blockedBy.hit(e.def.dps*dt, e);
       } else {
@@ -346,8 +353,7 @@ const SIEGE = (() => {
     const s = merge({}, def.base);
     def.paths.forEach((p, pi) => { for (let t = 0; t < tiers[pi]; t++) merge(s, p.tiers[t].mods); });
     s.dmg = s.damage*(s.damageMul || 1); s.interval = s.rate*(s.rateMul || 1); s.rng = s.range*(s.rangeMul || 1);
-    if (s.critMul && def.base.critMul && s.critMul !== def.base.critMul) s.critX = def.base.critMul + (s.critMul - 1)*def.base.critMul*.833; // 2 * 1.5 -> 3.5x
-    s.critX = s.critX || def.base.critMul || 2;
+    s.critX = s.critMul || 2;     // base critMul (2x) times any upgrade multipliers
     return s;
   }
   /* Bloons rule: one path to 5, a second path to 2, the third locked */
@@ -364,7 +370,7 @@ const SIEGE = (() => {
     const def = SIEGE_TOWERS[typeId]; if (!def || spot.tower || R.gold < def.cost || R.over) return false;
     R.gold -= def.cost;
     const t = {id:R.nextId++, typeId, def, spot, x:spot.x, y:spot.y, tiers:[0, 0, 0], spent:def.cost, mode:'first', cd:.4, kills:0, dealt:0, atkFlip:0,
-      soldiers:[], barrier:null, abilityAt:0, buffs:{}};
+      soldiers:[], barrier:null, abilityAt:0};
     spot.tower = t; spot.img.setTexture('s_dais').setOrigin(.5, 18/40);
     t.sprite = sc.add.sprite(t.x, t.y - 8, def.atlas, def.anims.idle[0]).setScale(def.scale).setDepth(t.y);
     t.sprite.play(def.atlas + ':idle');
@@ -392,7 +398,6 @@ const SIEGE = (() => {
     return true;
   }
   function refreshTowerVisual(){ /* phase 4: glow/aura by tier */ }
-  function syncSummons(){ /* phase 2: soldiers and barriers */ }
 
   function pickTarget(t, range){
     let best = null, bv = -Infinity;
@@ -439,7 +444,171 @@ const SIEGE = (() => {
     onHitEffects(t, e, dmg);
     hurt(e, dmg, s.type, o);
   }
-  function onHitEffects(){ /* phase 2: slow, shred, bleed, cleave, splash */ }
+  /* side effects of a tower hit, from its merged upgrade mods */
+  function onHitEffects(t, e, dmg){
+    const s = t.stats;
+    if (s.slow) { e.slowPct = R.t < e.slowUntil ? Math.max(e.slowPct, s.slow.pct) : s.slow.pct; e.slowUntil = Math.max(e.slowUntil, R.t + s.slow.dur); }
+    if (s.haunt) e.haunt = Math.max(e.haunt, s.haunt);
+    if (s.shred) e.shred = Math.min(e.armor, e.shred + s.shred);
+    if (s.bleed) e.bleed = {dps:dmg*s.bleed.pct/s.bleed.dur, until:R.t + s.bleed.dur, src:t};
+    if (s.cleave) {
+      const near = R.enemies.filter(o => o !== e && !o.dead && gdist(o.x, o.y, e.x, e.y) < 46).sort((a, b) => gdist(a.x, a.y, e.x, e.y) - gdist(b.x, b.y, e.x, e.y)).slice(0, s.cleave.count);
+      for (const o of near) { slash(o.x, o.y - o.def.size, t.def.fx.slash, t.x > o.x); hurt(o, dmg*s.cleave.pct, s.type, {src:t, pierce:s.pierce, bossMul:s.bossMul}); }
+    }
+    if (s.splash) {
+      ring(e.x, e.y - 4, s.splash.radius, 0xffe08a);
+      for (const o of R.enemies) if (o !== e && !o.dead && gdist(o.x, o.y, e.x, e.y) < s.splash.radius) hurt(o, dmg*s.splash.pct, 'holy', {src:t, bossMul:s.bossMul, quiet:true});
+    }
+  }
+
+  /* ---------- summons: shadow soldiers and guardian barriers ---------- */
+  function rallyOf(t){
+    const n = nearestOnPath(t.x, t.y);
+    return {d:n.d, x:n.x, y:n.y};
+  }
+  function syncSummons(t){
+    const s = t.stats;
+    // soldiers: match the count and refresh stats (keeps the ones already standing)
+    if (s.soldiers) {
+      const sd = s.soldiers, rally = rallyOf(t);
+      while (t.soldiers.length > sd.count) removeBlocker(t.soldiers.pop());
+      while (t.soldiers.length < sd.count) t.soldiers.push(makeSoldier(t, sd, rally, t.soldiers.length));
+      t.soldiers.forEach((so, i) => { const k = so.hp/so.maxHp; so.maxHp = sd.hp; so.hp = Math.max(1, k*sd.hp); so.dmg = sd.dmg; so.rate = sd.rate || .9; so.respawn = sd.respawn; so.explode = sd.explode || 0;
+        const h = soldierHome(rally, i, sd.count); so.hx = h.x; so.hy = h.y; });
+    }
+    if (s.barrier) {
+      const b = s.barrier;
+      if (!t.barrier) t.barrier = makeBarrier(t, rallyOf(t));
+      const k = t.barrier.hp/t.barrier.maxHp; Object.assign(t.barrier, {maxHp:b.hp, cap:b.cap, regen:b.regen || 0, dr:b.dr || 0, reflect:b.reflect || 0, r:b.radius || 16});
+      t.barrier.hp = Math.max(1, k*b.hp);
+    }
+  }
+  function soldierHome(rally, i, n){
+    const p = pathAt(rally.d + (i - (n - 1)/2)*18), side = i % 2 ? 1 : -1;
+    return {x:p.x - p.dy*5*side, y:p.y + p.dx*3*side};
+  }
+  function makeSoldier(t, sd, rally, i, temp){
+    const h = temp ? rally : soldierHome(rally, i, sd.count);
+    const img = sc.add.sprite(h.x, h.y, 'tower1', 't1_r1c1').setScale(.24).setTint(0x3a1d7a).setAlpha(.92);
+    img.play('tower1:idle');
+    const so = {kind:'soldier', tower:t, x:h.x, y:h.y, hx:h.x, hy:h.y, r:9, cap:1, engaged:new Set(), hp:sd.hp, maxHp:sd.hp, dmg:sd.dmg, rate:sd.rate || .9, cd:.3,
+      respawn:sd.respawn || 10, explode:sd.explode || 0, dead:false, respawnAt:0, stunUntil:0, temp:temp || 0, img,
+      alive(){ return !this.dead; }, holdsBoss(){ return false; },
+      hit(dmg){ if (this.dead) return; this.hp -= dmg; if (this.hp <= 0) soldierDown(this); },
+      stun(s){ this.stunUntil = R.t + s; },
+      destroy(){ this.img.destroy(); }};
+    R.blockers.push(so);
+    if (temp) burst(h.x, h.y - 10, 0x7b4bff, 8);
+    return so;
+  }
+  function soldierDown(so){
+    so.dead = true; for (const e of so.engaged) e.blockedBy = null; so.engaged.clear();
+    burst(so.x, so.y - 10, 0x5b2bbf, 10); fx('soldierDie');
+    if (so.explode) { ring(so.x, so.y, 54, 0x9d6bff); for (const e of R.enemies) if (!e.dead && gdist(e.x, e.y, so.x, so.y) < 54) hurt(e, so.explode, 'shadow', {src:so.tower, big:true}); }
+    if (so.temp) { removeBlocker(so); return; }
+    so.img.setVisible(false); so.respawnAt = R.t + so.respawn;
+  }
+  function updateSoldiers(dt){
+    for (const so of R.blockers) {
+      if (so.kind !== 'soldier') continue;
+      if (so.temp && R.t >= so.temp) { burst(so.x, so.y - 10, 0x5b2bbf, 6); removeBlocker(so); continue; }
+      if (so.dead) { if (R.t >= so.respawnAt) { so.dead = false; so.hp = so.maxHp; so.x = so.hx; so.y = so.hy; so.img.setVisible(true).setPosition(so.x, so.y); burst(so.x, so.y - 10, 0x7b4bff, 6); } continue; }
+      if (R.t < so.stunUntil) continue;
+      let tgt = [...so.engaged].find(e => !e.dead);
+      if (!tgt) {   // step out to meet an enemy close to the post, otherwise walk back
+        let best = null, bd = 46;
+        for (const e of R.enemies) { if (e.dead || e.boss || (e.blockedBy && e.blockedBy !== so)) continue; const d = gdist(e.x, e.y, so.hx, so.hy); if (d < bd) { bd = d; best = e; } }
+        const gx = best ? best.x : so.hx, gy = best ? best.y : so.hy, d = gdist(so.x, so.y, gx, gy);
+        if (d > 3) { const sp = 70*dt/d; so.x += (gx - so.x)*Math.min(1, sp); so.y += (gy - so.y)*Math.min(1, sp); so.img.setFlipX(gx < so.x); }
+        if (so.hp < so.maxHp) so.hp = Math.min(so.maxHp, so.hp + so.maxHp*.06*dt);
+        if (best && gdist(so.x, so.y, best.x, best.y) < 22) tgt = best;
+      }
+      so.cd -= dt;
+      if (tgt && so.cd <= 0) {
+        so.cd = so.rate; so.img.setFlipX(tgt.x < so.x); so.img.play('tower1:attack' + (Math.random() < .5 ? 0 : 1), true);
+        so.img.once('animationcomplete', () => { if (so.img.active) so.img.play('tower1:idle', true); });
+        R.later.push({t:R.t + .1, fn:() => { if (!tgt.dead && !so.dead) { hurt(tgt, so.dmg, 'shadow', {src:so.tower, quiet:true}); fx('soldierHit'); } }});
+      }
+    }
+  }
+  function makeBarrier(t, rally){
+    const img = sc.add.image(rally.x, rally.y, 's_barrier').setOrigin(.5, .82).setScale(1/RES).setAlpha(.9);
+    const b = {kind:'barrier', tower:t, x:rally.x, y:rally.y, r:16, cap:2, engaged:new Set(), hp:200, maxHp:200, regen:6, dr:0, reflect:0, dead:false, respawnAt:0, invulnUntil:0, img,
+      alive(){ return !this.dead; }, holdsBoss(){ return R.t < this.invulnUntil; },
+      hit(dmg, e){ if (this.dead) return; if (this.reflect && e) hurt(e, dmg*this.reflect, 'physical', {pierce:true, quiet:true, src:t});
+        if (R.t < this.invulnUntil) return; this.hp -= dmg*(1 - this.dr); if (this.hp <= 0) { this.dead = true; for (const x of this.engaged) x.blockedBy = null; this.engaged.clear(); this.respawnAt = R.t + 8; this.img.setVisible(false); burst(this.x, this.y - 12, 0x4fb3ff, 14); fx('barrierBreak'); } },
+      stun(){}, destroy(){ this.img.destroy(); }};
+    R.blockers.push(b);
+    return b;
+  }
+  function updateBarriers(dt){
+    for (const b of R.blockers) {
+      if (b.kind !== 'barrier') continue;
+      if (b.dead) { if (R.t >= b.respawnAt) { b.dead = false; b.hp = b.maxHp; b.img.setVisible(true); burst(b.x, b.y - 12, 0x4fb3ff, 8); } continue; }
+      b.hp = Math.min(b.maxHp, b.hp + b.regen*dt);
+      const wall = R.t < b.invulnUntil;
+      b.img.setTint(wall ? 0xffd166 : 0xffffff).setAlpha(.55 + .4*(b.hp/b.maxHp)).setScale((wall ? 1.25 : 1)*(.8 + b.r/80)/RES);
+    }
+  }
+
+  /* ---------- tier-5 abilities (cast automatically when ready and useful) ---------- */
+  const ABILITY = {
+    deathMark(t){
+      let best = null; for (const e of R.enemies) if (!e.dead && !e.boss && inRange(t.x, t.y, t.stats.rng*1.5, e.x, e.y) && (!best || e.hp > best.hp)) best = e;
+      if (!best) return false;
+      attackAnim(t, best); ring(best.x, best.y - 10, 40, 0xff3d6e); slash(best.x, best.y - best.def.size, 0xff3d6e, t.x > best.x);
+      floatText(best.x, best.y - 40, 'DEATH MARK', '#ff5c7a', true); fx('ability'); kill(best, t); return true;
+    },
+    shadowArmy(t, a){
+      const live = R.enemies.filter(e => !e.dead); if (live.length < 3) return false;
+      const front = Math.max(...live.map(e => e.d)), back = Math.min(...live.map(e => e.d)), n = a.count || 8;
+      for (let i = 0; i < n; i++) { const d = clamp(front + 30 - (front + 30 - back)*i/Math.max(1, n - 1), 10, MAP.path.len - 10), p = pathAt(d), side = i % 2 ? 1 : -1;
+        const sd = t.stats.soldiers || {hp:150, dmg:12, rate:.9};
+        makeSoldier(t, {hp:sd.hp, dmg:sd.dmg, rate:sd.rate, explode:sd.explode}, {x:p.x - p.dy*5*side, y:p.y + p.dx*3*side}, i, R.t + (a.dur || 10)); }
+      banner('SHADOW ARMY', ''); fx('ability'); return true;
+    },
+    frostVeil(t, a){
+      const live = R.enemies.filter(e => !e.dead); if (live.length < 4 && !R.boss) return false;
+      for (const e of live) e.frozenUntil = Math.max(e.frozenUntil, R.t + (e.boss ? a.dur/2 : a.dur));
+      sc.cameras.main.flash(250, 140, 220, 255); fx('freeze'); toastIn('Frozen Veil'); return true;
+    },
+    swordWave(t, a){
+      if (R.enemies.filter(e => !e.dead).length < 3 && !R.boss) return false;
+      const img = sc.add.image(0, 0, 's_wave').setScale(1/RES).setBlendMode('ADD').setDepth(Z.fx);
+      R.effects.push({kind:'wave', d:MAP.path.len, speed:720, dmg:a.dmg, hit:new Set(), img, src:t});
+      attackAnim(t, {x:t.x + 1}); fx('swordWave'); return true;
+    },
+    wall(t, a){
+      const b = t.barrier; if (!b || b.dead) return false;
+      if (!R.enemies.some(e => !e.dead && gdist(e.x, e.y, b.x, b.y) < 120)) return false;
+      b.invulnUntil = R.t + a.dur; b.cap += 4; R.later.push({t:R.t + a.dur, fn:() => { b.cap = Math.max(1, b.cap - 4); }});
+      floatText(b.x, b.y - 40, 'UNBREAKABLE', '#ffd166', true); fx('ability'); return true;
+    },
+    radiantBurst(t, a){
+      const live = R.enemies.filter(e => !e.dead); if (live.length < 4 && !R.boss) return false;
+      sc.cameras.main.flash(300, 255, 240, 190);
+      for (const e of live) { hurt(e, a.dmg, 'holy', {src:t, bossMul:t.stats.bossMul, quiet:!e.boss}); burst(e.x, e.y - 10, 0xffe08a, 3); }
+      fx('burst'); toastIn('Radiant Burst'); return true;
+    },
+  };
+  function updateAbilities(){
+    for (const t of R.towers) {
+      const a = t.stats.ability; if (!a || R.t < t.abilityAt) continue;
+      const fn = ABILITY[a.id]; if (!fn) continue;
+      if (fn(t, a)) t.abilityAt = R.t + a.every; else t.abilityAt = R.t + .5;
+    }
+  }
+  function updateEffects(dt){
+    for (let i = R.effects.length - 1; i >= 0; i--) {
+      const f = R.effects[i];
+      if (f.kind === 'wave') {
+        f.d -= f.speed*dt; const p = pathAt(f.d);
+        f.img.setPosition(p.x, p.y - 14).setFlipX(p.dx > 0).setDepth(p.y + 4);
+        for (const e of R.enemies) if (!e.dead && !f.hit.has(e) && Math.abs(e.d - f.d) < 30) { f.hit.add(e); hurt(e, f.dmg, 'physical', {pierce:true, src:f.src, big:true}); }
+        if (f.d <= 0) { f.img.destroy(); R.effects.splice(i, 1); }
+      }
+    }
+  }
 
   /* ---------- blockers (soldiers, barriers, hero) ---------- */
   function removeBlocker(b){ for (const e of b.engaged) e.blockedBy = null; b.engaged.clear(); b.dead = true; if (b.destroy) b.destroy(); R.blockers = R.blockers.filter(x => x !== b); }
@@ -474,7 +643,8 @@ const SIEGE = (() => {
     sc.tweens.add({targets:t, y:y - 22, alpha:0, duration:700, onComplete:() => t.setVisible(false)});
   }
   const SOUND = {build:'equip', sell:'buy', upgrade:'stat', die:'edie', leak:'phurt', wave:'glevel', bossWave:'bossIn', bossIn:'bossIn', bossDie:'bossDie',
-    crit:'crit', hitBlade:'ehit', hitHeavy:'ehit', stomp:'spell', win:'win', lose:'lose'};
+    crit:'crit', hitBlade:'ehit', hitHeavy:'ehit', stomp:'spell', win:'win', lose:'lose',
+    soldierDie:'edie', barrierBreak:'hurt', ability:'arcane', freeze:'dodge', swordWave:'dash', burst:'spell'};
   function fx(id){ const s = SOUND[id]; if (s && sfx[s]) sfx[s](); }
 
   /* ---------- per-frame drawing ---------- */
@@ -492,6 +662,12 @@ const SIEGE = (() => {
       if (e.hp < e.maxHp && !e.boss) { const w = Math.max(16, s*2), y = e.y - e.img.displayHeight - 6; bars.fillStyle(0x000000, .7).fillRect(e.x - w/2 - 1, y - 1, w + 2, 5); bars.fillStyle(e.armor - e.shred > .05 ? 0x9fb2d9 : 0x5cff8f).fillRect(e.x - w/2, y, w*clamp(e.hp/e.maxHp, 0, 1), 3); }
     }
     for (const t of R.towers) g.fillEllipse(t.x, t.y - 2, 30, 11);
+    for (const b of R.blockers) {
+      if (b.dead || b.kind === 'hero') continue;
+      if (b.kind === 'soldier') { b.img.setPosition(b.x, b.y).setDepth(b.y); g.fillEllipse(b.x, b.y, 16, 6); }
+      else b.img.setDepth(b.y);
+      if (b.hp < b.maxHp) { const w = b.kind === 'barrier' ? 30 : 16, y = b.y - (b.kind === 'barrier' ? 44 : 34); bars.fillStyle(0x000000, .7).fillRect(b.x - w/2 - 1, y - 1, w + 2, 4); bars.fillStyle(b.kind === 'barrier' ? 0x6fc3ff : 0xb48cff).fillRect(b.x - w/2, y, w*clamp(b.hp/b.maxHp, 0, 1), 2); }
+    }
     if (R.sel && R.sel.tower) { const t = R.sel.tower, r = t.stats.rng; R.rangeG.clear().lineStyle(2, 0xffffff, .5).fillStyle(0xffffff, .08).fillEllipse(t.x, t.y, r*2, r*2*SIEGE_RULES.isoY).strokeEllipse(t.x, t.y, r*2, r*2*SIEGE_RULES.isoY); }
     else R.rangeG.clear();
   }
@@ -589,16 +765,39 @@ const SIEGE = (() => {
     R.sel = {spot:t.spot, tower:t};
     renderPanel(t); el.panel.classList.add('on');
   }
+  const MODES = {first:'First', last:'Last', strong:'Strongest', close:'Closest'};
+  /* the upgrade panel: three paths with tier pips, the next upgrade (name, effect, cost) or why it's locked */
   function renderPanel(t){
-    const refund = Math.round(t.spent*SIEGE_RULES.sellRefund);
-    el.panel.innerHTML = `<div class="s-ph"><span class="s-ic" style="--tc:${t.def.color}">${t.def.icon}</span><div><b>${t.def.name}</b><small>${t.kills} kills · ${Math.round(t.dealt)} damage</small></div>
-        <button class="s-x" data-x>✕</button></div>
-      <div class="s-acts"><button class="s-sell" data-sell>Sell  +${refund} 🪙</button></div>`;
+    const refund = Math.round(t.spent*SIEGE_RULES.sellRefund), s = t.stats;
+    const rows = t.def.paths.map((p, pi) => {
+      const st = pathState(t, pi), tier = t.tiers[pi];
+      const pips = p.tiers.map((x, i) => `<i class="${i < tier ? 'on' : ''}" title="${x.name}"></i>`).join('');
+      let body;
+      if (st.state === 'open') body = `<div class="s-up-n"><b>${st.up.name}</b><small>${st.up.desc}</small></div><button class="s-up-b" data-up="${pi}" data-cost="${st.cost}">🪙 ${st.cost}</button>`;
+      else if (st.state === 'max') body = `<div class="s-up-n"><b>Maxed</b><small>${p.tiers[p.tiers.length - 1].name}</small></div>`;
+      else body = `<div class="s-up-n"><b>🔒 ${st.state === 'locked' ? 'Locked' : 'Capped at tier 2'}</b><small>${st.why}</small></div>`;
+      return `<div class="s-path ${st.state}" style="--pc:${p.color}"><div class="s-path-h"><b>${p.name}</b><span class="s-pips">${pips}</span></div><div class="s-up">${body}</div></div>`;
+    }).join('');
+    const ab = s.ability ? `<div class="s-note">⚡ ${t.def.paths.map((p, i) => t.tiers[i] === 5 ? p.tiers[4].name : '').join('')}: ${R.t >= t.abilityAt ? 'ready' : 'in ' + Math.ceil(t.abilityAt - R.t) + 's'}</div>` : '';
+    el.panel.innerHTML = `<div class="s-ph"><span class="s-ic" style="--tc:${t.def.color}">${t.def.icon}</span><div><b>${t.def.name}</b>
+        <small>${Math.round(s.dmg)} ${SIEGE_DAMAGE[s.type].name.toLowerCase()} dmg · ${(1/s.interval).toFixed(1)}/s · range ${Math.round(s.rng)} · ${t.kills} kills</small></div>
+        <button class="s-x" data-x title="Close">✕</button></div>
+      ${rows}${ab}
+      <div class="s-acts"><button data-mode ${s.lockStrong ? 'disabled' : ''}>🎯 ${s.lockStrong ? 'Strongest (locked)' : MODES[t.mode]}</button><button class="s-sell" data-sell>Sell  +${refund} 🪙</button></div>`;
     el.panel.querySelector('[data-x]').onclick = closeMenus;
     el.panel.querySelector('[data-sell]').onclick = () => { sell(t); closeMenus(); };
+    el.panel.querySelector('[data-mode]').onclick = () => { const k = Object.keys(MODES); t.mode = k[(k.indexOf(t.mode) + 1) % k.length]; renderPanel(t); };
+    el.panel.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { if (upgrade(t, +b.dataset.up)) renderPanel(t); });
+    t.panelAbility = R.t >= t.abilityAt;
+    refreshMenus();
   }
   function refreshMenus(){
     if (el.pop.classList.contains('on')) el.pop.querySelectorAll('[data-build]').forEach(b => { b.disabled = R.gold < SIEGE_TOWERS[b.dataset.build].cost; });
+    if (el.panel.classList.contains('on')) {
+      el.panel.querySelectorAll('[data-cost]').forEach(b => { b.disabled = R.gold < +b.dataset.cost; });
+      const t = R.sel && R.sel.tower;
+      if (t && t.stats.ability && Math.floor(R.t*2) !== t.panelTick) { t.panelTick = Math.floor(R.t*2); const n = el.panel.querySelector('.s-note'); if (n) n.textContent = n.textContent.replace(/: .*$/, ': ' + (R.t >= t.abilityAt ? 'ready' : 'in ' + Math.ceil(t.abilityAt - R.t) + 's')); }
+    }
   }
 
   /* ---------- hero (phase 3) ---------- */
@@ -668,7 +867,11 @@ const SIEGE = (() => {
     updateWaves(dt);
     updateBlocking();
     updateEnemies(dt);
+    updateSoldiers(dt);
+    updateBarriers(dt);
     updateTowers(dt);
+    updateAbilities();
+    updateEffects(dt);
   }
   function update(time, delta){
     if (!R) return;
@@ -687,7 +890,7 @@ const SIEGE = (() => {
     const def = SIEGE_MAPS[o.map] || SIEGE_MAPS[Object.keys(SIEGE_MAPS)[0]];
     MAP = {def, path:buildPath(def)};
     R = {t:0, speed:1, paused:false, over:false, lives:SIEGE_RULES.lives, gold:def.startGold, wave:-1, countdown:0, queue:[], waveLeft:{}, waveSpawned:{}, wavePaid:{},
-      enemies:[], towers:[], blockers:[], later:[], texts:[], nextId:1, sel:null, boss:null, hero:null, rallyUntil:0, stats:{kills:0, dmg:0, leaked:0}};
+      enemies:[], towers:[], blockers:[], effects:[], later:[], texts:[], nextId:1, sel:null, boss:null, hero:null, rallyUntil:0, stats:{kills:0, dmg:0, leaked:0}};
     buildDom();
     try { await loadPhaser(); } catch (e) { el.modal.innerHTML = `<div class="g-card"><h3>Couldn't load the game engine</h3><p>Check your connection once so it can be saved for offline play.</p><div class="g-btns"><button class="btn" id="sDone">Back</button></div></div>`; el.modal.classList.add('on'); document.getElementById('sDone').onclick = teardown; return false; }
     game = new Phaser.Game({

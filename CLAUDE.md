@@ -43,6 +43,15 @@ Live: https://joshuakim9022.github.io/Chud-leveling/ (GitHub Pages, `main` branc
 - **Sound**: add a def to `DEFS` in audio.js (`sfx.<id>` appears automatically). Frequent sounds need `vary`, a `gap` and a small `max`, and should be quiet.
 - **Gear art**: kinds live in `HEAD/CHEST/WEAPON/ACC` in gearart.js, drawn on a 92x320 grid (half of `hero.png`). Anchor points are listed at the top of that file; check changes by rendering the item over `assets/hero.png`.
 
+## Siege (tower defense)
+- **Content is data** (js/siege-data.js). A map is a path of tile waypoints (straight legs along u or v), build spots, a view size and its waves. Enemies, waves and towers are plain tables. Tile coords: `x = (u - v) * 32`, `y = (u + v) * 16`, (0,0) is the playfield centre.
+- **New tower**: make an atlas with `tools/sprite-sheet.ps1`, add it to `SIEGE_TOWERS` (cost, base stats, `anims` frame names, 3 paths x 5 tiers of `mods`), and add the atlas files to `APP_FILES`. Mods use the keys listed at the top of siege-data.js; a brand-new behaviour needs code in siege.js (`onHitEffects`, `syncSummons`, or a new entry in `ABILITY` for a tier-5 power).
+- **Path rule** (`pathState`): one path to 5, a second to 2, the third locks. Mods merge in order: `*Mul` keys multiply, other numbers add, objects merge.
+- **Depth**: ground image -10000, shadows -5000, anything standing uses its foot y, effects 50000, bars 90000, text 95000. Ranges are ellipses (`SIEGE_RULES.isoY`), use `gdist()` for ground distance.
+- **Blockers** (soldiers, guardian barrier, hero) share one interface: `{x, y, r, cap, engaged:Set, alive(), holdsBoss(), hit(dmg, enemy), stun(s)}`. Bosses ignore blockers unless `holdsBoss()` is true.
+- **Rewards**: the tab is always playable; `siegeEnd()` (ui.js) pays `SIEGE_RULES.reward()` once per day, only after all dailies are done, and records the best stars per map in `S.siege`. Retreating pays nothing.
+- **Towers ignore real-life stats.** Only the hero reads `computeStats()`.
+
 ## Things that bit us (don't repeat)
 - **Gate depth/bounds.** The world was once unbounded and characters used `depth = y` against a floor at depth -1000, so walking up made everything vanish. The arena is now fixed (`ARENA` in game.js); use `zOf(y)` for character depth and keep ground items at 50, projectiles 4000+, effects 5000+, text 6000. The camera bounds extend past the arena by the measured HUD height so the HUD never covers a character at a wall.
 - **Audio autoplay.** The `AudioContext` can only start from a user gesture. `audio.js` unlocks on the first tap and re-resumes after the OS suspends it; sounds are dropped (not queued) until then. Don't create a context at load time.

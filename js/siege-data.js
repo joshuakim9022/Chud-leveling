@@ -94,7 +94,7 @@ const SIEGE_TOWERS = {
     paths: [
       {name:'Assassin', color:'#ff5c7a', tiers:[
         {name:'Keen Edge',    cost:120,  desc:'20% chance to crit for double damage.',            mods:{crit:.20}},
-        {name:'Deep Cuts',    cost:210,  desc:'Crits deal 3.5x damage.',                          mods:{critMul:1.5}},
+        {name:'Deep Cuts',    cost:210,  desc:'Crits deal 3.5x damage.',                          mods:{critMul:1.75}},
         {name:'Mark the Strong', cost:380, desc:'Always hunts the strongest enemy in range. +20% damage.', mods:{lockStrong:true, damageMul:1.2, rangeMul:1.1}},
         {name:'Execute',      cost:650,  desc:'Instantly kills non-boss enemies below 25% HP.',   mods:{execute:.25}},
         {name:'Death Mark',   cost:2200, desc:'Every 8s: an instant-kill strike on the strongest non-boss enemy in range.', mods:{ability:{id:'deathMark', every:8}, crit:.10}},
