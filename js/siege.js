@@ -412,7 +412,7 @@ const SIEGE = (() => {
   function rateBuff(t){
     let m = 1;
     for (const o of R.towers) if (o !== t && o.stats.aura && inRange(o.x, o.y, o.stats.aura.radius, t.x, t.y)) m = Math.min(m, o.stats.aura.rateMul);
-    if (R.rallyUntil > R.t && R.hero && inRange(R.hero.x, R.hero.y, 140, t.x, t.y)) m *= .6;
+    if (R.rallyUntil > R.t && R.hero && !R.hero.dead && inRange(R.hero.x, R.hero.y, 140, t.x, t.y)) m *= .6;
     return m;
   }
   function updateTowers(dt){
@@ -601,6 +601,16 @@ const SIEGE = (() => {
   function updateEffects(dt){
     for (let i = R.effects.length - 1; i >= 0; i--) {
       const f = R.effects[i];
+      if (f.kind === 'missile') {
+        if (!f.tgt || f.tgt.dead) { let b = null, bd = 1e9; for (const e of R.enemies) { if (e.dead) continue; const d = Math.hypot(e.x - f.x, e.y - f.y); if (d < bd) { bd = d; b = e; } } f.tgt = b; }
+        f.life -= dt;
+        if (f.tgt) { const tx = f.tgt.x, ty = f.tgt.y - f.tgt.def.size, a = Math.atan2(ty - f.y, tx - f.x); f.vx += Math.cos(a)*900*dt; f.vy += Math.sin(a)*900*dt;
+          const v = Math.hypot(f.vx, f.vy); if (v > 340) { f.vx *= 340/v; f.vy *= 340/v; }
+          if (Math.hypot(tx - f.x, ty - f.y) < 12) { hurt(f.tgt, f.dmg, 'holy', {src:R.heroStats}); burst(f.x, f.y, 0xc9a9ff, 5); f.life = 0; } }
+        f.x += f.vx*dt; f.y += f.vy*dt; f.img.setPosition(f.x, f.y);
+        if (f.life <= 0) { f.img.destroy(); R.effects.splice(i, 1); }
+        continue;
+      }
       if (f.kind === 'wave') {
         f.d -= f.speed*dt; const p = pathAt(f.d);
         f.img.setPosition(p.x, p.y - 14).setFlipX(p.dx > 0).setDepth(p.y + 4);
@@ -644,7 +654,8 @@ const SIEGE = (() => {
   }
   const SOUND = {build:'equip', sell:'buy', upgrade:'stat', die:'edie', leak:'phurt', wave:'glevel', bossWave:'bossIn', bossIn:'bossIn', bossDie:'bossDie',
     crit:'crit', hitBlade:'ehit', hitHeavy:'ehit', stomp:'spell', win:'win', lose:'lose',
-    soldierDie:'edie', barrierBreak:'hurt', ability:'arcane', freeze:'dodge', swordWave:'dash', burst:'spell'};
+    soldierDie:'edie', barrierBreak:'hurt', ability:'arcane', freeze:'dodge', swordWave:'dash', burst:'spell',
+    heroDown:'phurt', heroUp:'heart', heroHit:'ehit', shock:'spell', rally:'glevel', dash:'dash', arcane:'arcane'};
   function fx(id){ const s = SOUND[id]; if (s && sfx[s]) sfx[s](); }
 
   /* ---------- per-frame drawing ---------- */
@@ -662,6 +673,7 @@ const SIEGE = (() => {
       if (e.hp < e.maxHp && !e.boss) { const w = Math.max(16, s*2), y = e.y - e.img.displayHeight - 6; bars.fillStyle(0x000000, .7).fillRect(e.x - w/2 - 1, y - 1, w + 2, 5); bars.fillStyle(e.armor - e.shred > .05 ? 0x9fb2d9 : 0x5cff8f).fillRect(e.x - w/2, y, w*clamp(e.hp/e.maxHp, 0, 1), 3); }
     }
     for (const t of R.towers) g.fillEllipse(t.x, t.y - 2, 30, 11);
+    drawHero(g, bars);
     for (const b of R.blockers) {
       if (b.dead || b.kind === 'hero') continue;
       if (b.kind === 'soldier') { b.img.setPosition(b.x, b.y).setDepth(b.y); g.fillEllipse(b.x, b.y, 16, 6); }
@@ -706,6 +718,7 @@ const SIEGE = (() => {
     if (R.paused) return;
     if (k === 'f') el.speed.click();
     if (k === 'n' || k === 'enter') el.next.click();
+    const ab = Object.keys(R.abil || {})[+k - 1]; if (ab) cast(ab);
   }
   function onVis(){ if (document.hidden && R && !R.over && !R.paused) pause(true); }
   function teardown(){
@@ -725,6 +738,7 @@ const SIEGE = (() => {
     else { el.nextT.textContent = last ? 'Final wave' : `Wave ${R.wave + 1} incoming`; el.next.classList.remove('ready'); el.next.disabled = true; el.nextFill.style.width = '0'; }
     if (R.boss) el.bossHp.style.width = Math.max(0, R.boss.hp/R.boss.maxHp*100) + '%';
     if (R.sel) refreshMenus();
+    abilityHud();
   }
   function banner(title, sub){
     el.banner.innerHTML = `<b>${title}</b>${sub ? `<span>${sub}</span>` : ''}`;
@@ -800,8 +814,135 @@ const SIEGE = (() => {
     }
   }
 
-  /* ---------- hero (phase 3) ---------- */
-  function heroMoveTo(){ }
+  /* ---------- hero: your character, driven by real-life stats (SIEGE_HERO.stats) ---------- */
+  function heroStats(){
+    const u = opts.unlocks || {ability:[], passive:[], spell:[]}, has = id => (u.passive || []).includes(id);
+    const h = SIEGE_HERO.stats(opts.T);
+    if (has('irongrip')) h.damage *= 1.15;
+    if (has('ironlungs')) h.speed *= 1.08;
+    if (has('zen')) h.crit = Math.min(.85, h.crit + .05);
+    if (has('socialite')) h.respawn *= .8;
+    h.knock = has('irongrip'); h.passives = (u.passive || []).slice();
+    return h;
+  }
+  function makeHero(){
+    if (!opts.T) return null;
+    const st = heroStats(), key = HEROART.prepare(sc, opts.outfit), style = HEROART.styleOf(opts.weapon);
+    const post = pathAt(MAP.path.len*.52), sx = post.x + 34, sy = post.y + 10;
+    const img = sc.add.sprite(sx, sy, key, HEROART.FIRST).setScale(SIEGE_HERO.scale);
+    img.play(HEROART.anim(key, 'idle'));
+    const h = {kind:'hero', st, key, style, fx:HEROART.FX[style], img, x:sx, y:sy, px:sx, py:sy, tx:null, ty:null, r:12, cap:SIEGE_HERO.block, engaged:new Set(),
+      hp:st.maxHp, maxHp:st.maxHp, cd:0, dead:false, respawnAt:0, stunUntil:0, invulnUntil:0, atkUntil:0, sprintUntil:0, lastHit:-9,
+      alive(){ return !this.dead; }, holdsBoss(){ return false; },
+      hit(dmg){ if (this.dead || R.t < this.invulnUntil) return; this.hp -= dmg; this.lastHit = R.t; if (this.hp <= 0) heroDown(); },
+      stun(s){ if (R.t >= this.invulnUntil) this.stunUntil = R.t + s; }, destroy(){ this.img.destroy(); }};
+    R.blockers.push(h);
+    R.moveMark = sc.add.image(0, 0, 's_ring').setScale(.16).setTint(0x7df0ff).setAlpha(0).setDepth(Z.shadow + 2);
+    R.heroTimer = sc.add.text(0, 0, '', {fontFamily:'Rajdhani, system-ui, sans-serif', fontStyle:'bold', fontSize:'14px', color:'#ffd166', stroke:'#000', strokeThickness:3, resolution:2}).setOrigin(.5).setDepth(Z.text).setVisible(false);
+    return h;
+  }
+  function heroMoveTo(x, y){
+    const h = R.hero; if (!h) return;
+    const v = MAP.def.view; x = clamp(x, -v.w/2 + 12, v.w/2 - 12); y = clamp(y, -v.h/2 + 30, v.h/2 - 12);
+    h.px = x; h.py = y;                                   // new post: the hero holds here
+    if (h.dead) return;
+    h.tx = x; h.ty = y;
+    for (const e of h.engaged) e.blockedBy = null; h.engaged.clear();   // walking away lets go of what it was holding
+    R.moveMark.setPosition(x, y).setAlpha(.9).setScale(.1); sc.tweens.add({targets:R.moveMark, scale:.22, alpha:0, duration:600});
+  }
+  function heroDown(){
+    const h = R.hero; h.dead = true; h.hp = 0; for (const e of h.engaged) e.blockedBy = null; h.engaged.clear();
+    h.respawnAt = R.t + h.st.respawn; h.img.setVisible(false); burst(h.x, h.y - 20, 0xff4d6d, 16); fx('heroDown');
+    toastIn(`Hero down · back in ${Math.ceil(h.st.respawn)}s`);
+  }
+  function heroSay(txt, color){ const h = R.hero; floatText(h.x, h.y - 70, txt, color || '#7df0ff', true); }
+  function updateHero(dt){
+    const h = R.hero; if (!h) return;
+    if (h.dead) {
+      if (R.t >= h.respawnAt) { h.dead = false; h.hp = h.maxHp; h.x = h.px; h.y = h.py; h.tx = null; h.img.setVisible(true); h.invulnUntil = R.t + 1.5; burst(h.x, h.y - 20, 0x7df0ff, 14); fx('heroUp'); }
+      return;
+    }
+    // regen: full rate out of combat, a trickle while fighting; Radiant towers heal in range
+    h.hp = Math.min(h.maxHp, h.hp + h.st.regen*(R.t - h.lastHit > 3 ? 1 : .3)*dt);
+    for (const t of R.towers) if (t.stats.healHero && inRange(t.x, t.y, t.stats.healHero.radius, h.x, h.y)) h.hp = Math.min(h.maxHp, h.hp + h.maxHp*t.stats.healHero.pct*dt);
+    if (R.t < h.stunUntil) return;
+    const sp = h.st.speed*(R.t < h.sprintUntil ? 2.6 : 1);
+    // moving to a tapped spot
+    if (h.tx != null) {
+      const d = Math.hypot(h.tx - h.x, h.ty - h.y);
+      if (d < 3) { h.tx = null; }
+      else { const k = Math.min(1, sp*dt/d); h.x += (h.tx - h.x)*k; h.y += (h.ty - h.y)*k; if (R.t >= h.atkUntil) h.img.setFlipX(h.tx < h.x); return; }
+    }
+    // at the post: fight what it holds, step out to meet enemies near the post, then walk back
+    let tgt = [...h.engaged].find(e => !e.dead);
+    if (!tgt) {
+      let best = null, bd = 64;
+      for (const e of R.enemies) { if (e.dead || (e.blockedBy && e.blockedBy !== h)) continue; const dd = gdist(e.x, e.y, h.px, h.py); if (dd < bd) { bd = dd; best = e; } }
+      if (best && gdist(h.x, h.y, best.x, best.y) <= SIEGE_HERO.range + best.def.size) tgt = best;
+      else { const gx = best ? best.x : h.px, gy = best ? best.y : h.py, d = Math.hypot(gx - h.x, gy - h.y);
+        if (d > 3) { const k = Math.min(1, sp*dt/d); h.x += (gx - h.x)*k; h.y += (gy - h.y)*k; if (R.t >= h.atkUntil) h.img.setFlipX(gx < h.x); } }
+    }
+    h.cd -= dt;
+    if (tgt && h.cd <= 0) {
+      h.cd = h.st.rate; h.img.setFlipX(tgt.x < h.x);
+      h.img.play(HEROART.anim(h.key, 'attack_' + h.style), true); h.atkUntil = R.t + Math.min(h.st.rate*.9, HEROART.attackMs(h.style)/1000);
+      R.later.push({t:R.t + .14, fn:() => {
+        if (tgt.dead || h.dead) return;
+        const crit = Math.random() < h.st.crit;
+        slash(tgt.x, tgt.y - tgt.def.size, h.fx.slash, h.x > tgt.x);
+        hurt(tgt, h.st.damage*(crit ? 2 : 1), 'physical', {crit, src:R.heroStats});
+        if (h.st.knock && !tgt.boss && !tgt.dead && !tgt.blockedBy) tgt.d = Math.max(0, tgt.d - 8);
+        fx(crit ? 'crit' : 'heroHit');
+      }});
+    }
+  }
+  function drawHero(g, bars){
+    const h = R.hero; if (!h) return;
+    if (h.dead) { R.heroTimer.setVisible(true).setPosition(h.px, h.py - 20).setText('⟳ ' + Math.ceil(h.respawnAt - R.t)); return; }
+    R.heroTimer.setVisible(false);
+    const moving = h.tx != null || (R.t >= h.atkUntil && Math.hypot(h.px - h.x, h.py - h.y) > 4 && !h.engaged.size);
+    if (R.t >= h.atkUntil) { const want = HEROART.anim(h.key, moving ? 'run' : 'idle'); if (!h.img.anims.currentAnim || h.img.anims.currentAnim.key !== want) h.img.play(want); }
+    h.img.setPosition(h.x, h.y).setDepth(h.y).setAlpha(R.t < h.invulnUntil && Math.floor(R.t*10) % 2 ? .55 : 1);
+    if (R.t < h.stunUntil) h.img.setTint(0xaaaaaa); else h.img.clearTint();
+    g.fillEllipse(h.x, h.y, 26, 9);
+    const w = 28, y = h.y - h.img.displayHeight*.95;
+    bars.fillStyle(0x000000, .75).fillRect(h.x - w/2 - 1, y - 1, w + 2, 6); bars.fillStyle(0x3ddc97).fillRect(h.x - w/2, y, w*clamp(h.hp/h.maxHp, 0, 1), 4);
+  }
+
+  /* hero abilities: buttons in the bottom bar (and keys 1-4) */
+  function buildAbilityButtons(){
+    R.abil = {};
+    if (!R.hero) return;
+    const u = opts.unlocks || {ability:[], passive:[], spell:[]};
+    const list = Object.entries(SIEGE_HERO.abilities).filter(([, a]) => a.has(u));
+    el.abil.innerHTML = list.map(([id, a], i) => `<button class="g-ab s-ab" data-ab="${id}" title="${a.name} (${i + 1}): ${a.desc}"><span>${a.icon}</span><i></i><em>${a.name}</em></button>`).join('');
+    el.abil.querySelectorAll('[data-ab]').forEach(b => { R.abil[b.dataset.ab] = {ready:0, total:1, btn:b}; b.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); cast(b.dataset.ab); }); });
+  }
+  function cast(id){
+    const a = R.abil && R.abil[id], h = R.hero; if (!a || !h || R.paused || R.over || R.t < a.ready || h.dead) return;
+    const ok = HERO_ABIL[id](h); if (ok === false) return;
+    const cd = SIEGE_HERO.abilities[id].cd*(1 - h.st.cdr); a.ready = R.t + cd; a.total = cd;
+  }
+  const HERO_ABIL = {
+    shock(h){
+      const r = 70 + Math.min(40, opts.T.int.total*.6), dmg = (30 + opts.T.int.total*2.2)*h.st.power;
+      ring(h.x, h.y - 6, r, 0x9fd4ff); sc.cameras.main.shake(120, .004); fx('shock');
+      for (const e of R.enemies) if (!e.dead && gdist(e.x, e.y, h.x, h.y) < r) { hurt(e, dmg, 'holy', {big:true, src:R.heroStats}); if (!e.boss) e.stunUntil = Math.max(e.stunUntil, R.t + 1.5); }
+    },
+    rally(h){ R.rallyUntil = R.t + 6; ring(h.x, h.y - 6, 140, 0xffd166); heroSay('RALLY!', '#ffd166'); fx('rally'); },
+    sprint(h){ h.sprintUntil = R.t + 2; h.invulnUntil = R.t + 1; heroSay('SPRINT', '#7df0ff'); fx('dash');
+      for (let i = 0; i < 5; i++) R.later.push({t:R.t + i*.06, fn:() => { if (!R.hero || h.dead) return; const gh = sc.add.image(h.x, h.y, h.key, h.img.frame.name).setScale(h.img.scale).setFlipX(h.img.flipX).setAlpha(.45).setTint(0x9fd4ff).setDepth(h.y - 1); sc.tweens.add({targets:gh, alpha:0, duration:260, onComplete:() => gh.destroy()}); }}); },
+    arcane(h){
+      const live = R.enemies.filter(e => !e.dead); if (!live.length) return false;
+      const n = 8, dmg = (14 + opts.T.int.total*1.2)*h.st.power; fx('arcane');
+      for (let i = 0; i < n; i++) { const img = sc.add.image(h.x, h.y - 30, 's_orb').setBlendMode('ADD').setDepth(Z.fx).setScale(1.2/RES);
+        const a = i/n*Math.PI*2; R.effects.push({kind:'missile', x:h.x, y:h.y - 30, vx:Math.cos(a)*160, vy:Math.sin(a)*160, life:3, dmg, img, tgt:live[i % live.length]}); }
+    },
+  };
+  function abilityHud(){
+    for (const id in R.abil) { const a = R.abil[id], left = Math.max(0, a.ready - R.t), pct = a.total ? left/a.total : 0;
+      a.btn.style.setProperty('--cd', pct); a.btn.classList.toggle('cool', left > 0 || !R.hero || R.hero.dead); }
+  }
 
   /* ---------- pause / end ---------- */
   function pause(on){
@@ -851,6 +992,7 @@ const SIEGE = (() => {
   function create(){
     sc = this;
     makeArt(); buildMap();
+    R.heroStats = {kills:0, dealt:0}; R.hero = makeHero(); buildAbilityButtons();
     for (const id in SIEGE_TOWERS) {
       const d = SIEGE_TOWERS[id], mk = (k, frames, rate, rep) => { if (!this.anims.exists(k)) this.anims.create({key:k, frames:frames.map(f => ({key:d.atlas, frame:f})), frameRate:rate, repeat:rep}); };
       mk(d.atlas + ':idle', d.anims.idle, 4, -1);
@@ -868,6 +1010,7 @@ const SIEGE = (() => {
     updateBlocking();
     updateEnemies(dt);
     updateSoldiers(dt);
+    updateHero(dt);
     updateBarriers(dt);
     updateTowers(dt);
     updateAbilities();

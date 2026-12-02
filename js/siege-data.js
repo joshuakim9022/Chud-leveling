@@ -57,7 +57,7 @@ const SIEGE_MAPS = {
     view: {w:448, h:800},
     startGold: 250,
     path: [[-16,-12], [-8,-12], [-8,-4], [0,-4], [0,4], [8,4], [8,12], [16,12]],
-    spots: [[-10,-10], [-6,-6], [-2,-2], [2,2], [6,6], [10,10], [-10,-5], [-2,3], [-1,-6], [6,11]],
+    spots: [[-9,-11], [-7,-5], [-1,-3], [1,3], [7,5], [9,11], [-9,-8], [-4,-5], [-1,0], [4,3]],
     theme: {grass:'#5b9a3c', grass2:'#4f8a34', dirt:'#c79a5b', dirt2:'#a87c45', water:null},
     seed: 7,
     waves: [
@@ -172,7 +172,7 @@ const SIEGE_HERO = {
   abilities: {
     shock:  {icon:'💥', name:'Shockwave',      cd:14, has:()=>true,                         desc:'Damages and stuns enemies around the hero.'},
     rally:  {icon:'📣', name:'Rallying Cry',   cd:22, has:()=>true,                         desc:'Towers near the hero attack 40% faster for 6s.'},
-    sprint: {icon:'💨', name:'Sprint',         cd:10, has:u=>u.ability.includes('sprint'),  desc:'Dash to the target spot, untouchable for a moment.'},
+    sprint: {icon:'💨', name:'Sprint',         cd:10, has:u=>u.ability.includes('sprint'),  desc:'Run 2.6x faster for 2s, untouchable for the first second.'},
     arcane: {icon:'🔮', name:'Arcane Barrage', cd:12, has:u=>u.spell.includes('arcane'),    desc:'Homing missiles hit enemies across the map.'},
   },
 };

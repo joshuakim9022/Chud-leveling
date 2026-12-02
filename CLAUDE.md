@@ -50,7 +50,8 @@ Live: https://joshuakim9022.github.io/Chud-leveling/ (GitHub Pages, `main` branc
 - **Depth**: ground image -10000, shadows -5000, anything standing uses its foot y, effects 50000, bars 90000, text 95000. Ranges are ellipses (`SIEGE_RULES.isoY`), use `gdist()` for ground distance.
 - **Blockers** (soldiers, guardian barrier, hero) share one interface: `{x, y, r, cap, engaged:Set, alive(), holdsBoss(), hit(dmg, enemy), stun(s)}`. Bosses ignore blockers unless `holdsBoss()` is true.
 - **Rewards**: the tab is always playable; `siegeEnd()` (ui.js) pays `SIEGE_RULES.reward()` once per day, only after all dailies are done, and records the best stars per map in `S.siege`. Retreating pays nothing.
-- **Towers ignore real-life stats.** Only the hero reads `computeStats()`.
+- **Towers ignore real-life stats.** Only the hero reads `computeStats()`, through `SIEGE_HERO.stats(T)`: STR damage, VIT HP/regen, AGI speed, INT ability power/cooldowns, FOC crit, CHA respawn. Milestone passives adjust it in `heroStats()`; milestone abilities (Sprint, Arcane) appear as extra buttons via `SIEGE_HERO.abilities[id].has(unlocks)`.
+- **Hero**: the shared atlas from heroart.js (same weapon-based swings as the gate). Tapping empty ground sets its post; it walks there, holds up to `SIEGE_HERO.block` enemies, steps out to meet enemies near the post and walks back. It dies and respawns at the post after `respawn` seconds.
 
 ## Things that bit us (don't repeat)
 - **Gate depth/bounds.** The world was once unbounded and characters used `depth = y` against a floor at depth -1000, so walking up made everything vanish. The arena is now fixed (`ARENA` in game.js); use `zOf(y)` for character depth and keep ground items at 50, projectiles 4000+, effects 5000+, text 6000. The camera bounds extend past the arena by the measured HUD height so the HUD never covers a character at a wall.
