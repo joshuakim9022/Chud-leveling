@@ -165,6 +165,8 @@ const SIEGE = (() => {
       x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 1.2; for (const px of [16, 30, 44]) { x.beginPath(); x.moveTo(px, 14); x.lineTo(px, 32); x.moveTo(px - 4, 22); x.lineTo(px + 4, 22); x.stroke(); } });
     canvasTex('s_wave', 70, 60, x => { const g = x.createLinearGradient(0, 0, 70, 0); g.addColorStop(0, 'rgba(255,240,180,0)'); g.addColorStop(.6, 'rgba(255,240,180,.7)'); g.addColorStop(1, '#ffffff');
       x.fillStyle = g; x.beginPath(); x.moveTo(10, 4); x.quadraticCurveTo(80, 30, 10, 56); x.quadraticCurveTo(46, 30, 10, 4); x.fill(); });
+    canvasTex('s_glow', 80, 40, x => { const g = x.createRadialGradient(40, 20, 0, 40, 20, 20); g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(.5, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.setTransform(RES*2, 0, 0, RES, 0, 0); x.translate(-20, 0); x.fillStyle = g; x.fillRect(0, 0, 80, 40); });
+    canvasTex('s_aura', 50, 80, x => { const g = x.createRadialGradient(25, 25, 0, 25, 25, 25); g.addColorStop(0, 'rgba(255,255,255,.55)'); g.addColorStop(.6, 'rgba(255,255,255,.18)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.setTransform(RES, 0, 0, RES*1.6, 0, 0); x.fillStyle = g; x.fillRect(0, 0, 50, 50); });
     canvasTex('s_orb', 14, 14, x => { const g = x.createRadialGradient(7, 7, 0, 7, 7, 7); g.addColorStop(0, '#fff'); g.addColorStop(.4, '#c9a9ff'); g.addColorStop(1, 'rgba(120,60,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 14, 14); });
     for (const k in ENEMY_ART) { const a = ENEMY_ART[k]; canvasTex('s_e_' + k, a.w, a.h, x => a.draw(x)); }
   }
@@ -278,7 +280,7 @@ const SIEGE = (() => {
     if (e.boss && o.bossMul) m *= o.bossMul;
     const dmg = amt*m; e.hp -= dmg; R.stats.dmg += dmg;
     if (o.src && o.src.dealt != null) o.src.dealt += dmg;
-    if (!o.quiet) { e.flash = .08; if (o.crit || dmg >= 60 || o.big) floatText(e.x, e.y - e.def.size*2 - 6, Math.round(dmg), o.crit ? '#ffd166' : (SIEGE_DAMAGE[type] || {}).color || '#fff', o.crit || o.big); }
+    if (!o.quiet) { e.flash = .08; floatText(e.x + rnd(-6, 6), e.y - e.def.size*2 - 6, Math.round(dmg), o.crit ? '#ffd166' : (SIEGE_DAMAGE[type] || {}).color || '#fff', o.crit || o.big || dmg >= 100); }
     if (e.hp <= 0) kill(e, o.src);
     return dmg;
   }
@@ -384,7 +386,7 @@ const SIEGE = (() => {
     const refund = Math.round(t.spent*SIEGE_RULES.sellRefund);
     R.gold += refund; floatText(t.x, t.y - 50, '+' + refund, '#ffc94d', true);
     t.soldiers.forEach(s => removeBlocker(s)); if (t.barrier) removeBlocker(t.barrier);
-    t.sprite.destroy(); if (t.glow) t.glow.destroy(); if (t.pips) t.pips.destroy();
+    t.sprite.destroy(); for (const k of ['glow', 'aura', 'sparks', 'halo']) if (t[k]) { sc.tweens.killTweensOf(t[k]); t[k].destroy(); }
     t.spot.tower = null; t.spot.img.setTexture('s_spot').setOrigin(.5, 25/44);
     R.towers = R.towers.filter(x => x !== t);
     burst(t.x, t.y - 10, 0xc9b38a, 10); fx('sell');
@@ -397,7 +399,30 @@ const SIEGE = (() => {
     burst(t.x, t.y - 30, parseInt(t.def.paths[pi].color.slice(1), 16), 18); fx('upgrade');
     return true;
   }
-  function refreshTowerVisual(){ /* phase 4: glow/aura by tier */ }
+  /* upgrade visuals: a ground glow and a body aura in the colour of the leading path, both growing with tier;
+     sparks from tier 3, a pulsing halo at tier 5 */
+  function refreshTowerVisual(t){
+    const total = t.tiers.reduce((a, b) => a + b, 0), top = Math.max(...t.tiers);
+    if (!total) return;
+    const col = parseInt(t.def.paths[t.tiers.indexOf(top)].color.slice(1), 16);
+    if (!t.glow) {
+      t.glow = sc.add.image(t.x, t.y - 6, 's_glow').setBlendMode('ADD').setDepth(t.y - 1.5);
+      t.aura = sc.add.image(t.x, t.y - 34, 's_aura').setBlendMode('ADD').setDepth(t.y - .5);
+      sc.tweens.add({targets:[t.glow, t.aura], alpha:{from:.65, to:1}, yoyo:true, repeat:-1, duration:900, ease:'Sine.easeInOut'});
+    }
+    t.glow.setTint(col).setScale((.55 + total*.075)/RES);
+    t.aura.setTint(col).setScale((.5 + top*.1)/RES, (.55 + top*.11)/RES).setVisible(top >= 2);
+    t.sprite.setScale(t.def.scale*(1 + total*.012));
+    if (top >= 3) {
+      if (t.sparks) t.sparks.destroy();
+      t.sparks = sc.add.particles(t.x, t.y - 30, 's_spark', {x:{min:-14, max:14}, speedY:{min:-40, max:-14}, speedX:{min:-8, max:8}, lifespan:900, scale:{start:.45, end:0},
+        alpha:{start:.9, end:0}, frequency:top >= 5 ? 70 : top >= 4 ? 130 : 220, tint:col, blendMode:'ADD'}).setDepth(t.y + 1);
+    }
+    if (top >= 5 && !t.halo) {
+      t.halo = sc.add.image(t.x, t.y - 4, 's_ring').setBlendMode('ADD').setTint(col).setDepth(t.y - 1.4).setScale(.45, .45);
+      sc.tweens.add({targets:t.halo, scaleX:.62, scaleY:.62, alpha:{from:.8, to:0}, repeat:-1, duration:1400});
+    }
+  }
 
   function pickTarget(t, range){
     let best = null, bv = -Infinity;
@@ -647,14 +672,15 @@ const SIEGE = (() => {
   }
   function floatText(x, y, txt, color, big){
     let t = R.texts.find(t => !t.visible);
-    if (!t) { if (R.texts.length >= 40) t = R.texts.shift(); else t = sc.add.text(0, 0, '', {fontFamily:'Rajdhani, system-ui, sans-serif', fontStyle:'bold', stroke:'#000', strokeThickness:3, resolution:2}).setOrigin(.5); R.texts.push(t); }
+    if (!t) { if (R.texts.length >= 70) t = R.texts.shift(); else t = sc.add.text(0, 0, '', {fontFamily:'Rajdhani, system-ui, sans-serif', fontStyle:'bold', stroke:'#000', strokeThickness:3, resolution:2}).setOrigin(.5); R.texts.push(t); }
     sc.tweens.killTweensOf(t);
     t.setText(String(txt)).setPosition(x, y).setColor(color).setFontSize(big ? 17 : 12).setDepth(Z.text).setAlpha(1).setVisible(true);
     sc.tweens.add({targets:t, y:y - 22, alpha:0, duration:700, onComplete:() => t.setVisible(false)});
   }
-  const SOUND = {build:'equip', sell:'buy', upgrade:'stat', die:'edie', leak:'phurt', wave:'glevel', bossWave:'bossIn', bossIn:'bossIn', bossDie:'bossDie',
-    crit:'crit', hitBlade:'ehit', hitHeavy:'ehit', stomp:'spell', win:'win', lose:'lose',
-    soldierDie:'edie', barrierBreak:'hurt', ability:'arcane', freeze:'dodge', swordWave:'dash', burst:'spell',
+  /* game event -> sound (defs live in js/audio.js; the t* ones are Siege's own) */
+  const SOUND = {build:'tBuild', sell:'tSell', upgrade:'tUpgrade', die:'edie', leak:'tLeak', wave:'tWave', bossWave:'bossIn', bossIn:'bossIn', bossDie:'bossDie',
+    crit:'crit', hitBlade:'tBlade', hitHeavy:'tSword', stomp:'spell', win:'win', lose:'lose',
+    soldierDie:'tSoldier', barrierBreak:'hurt', ability:'arcane', freeze:'tFreeze', swordWave:'tWaveSw', burst:'tBurst',
     heroDown:'phurt', heroUp:'heart', heroHit:'ehit', shock:'spell', rally:'glevel', dash:'dash', arcane:'arcane'};
   function fx(id){ const s = SOUND[id]; if (s && sfx[s]) sfx[s](); }
 

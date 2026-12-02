@@ -52,6 +52,18 @@ const AUDIO = (() => {
     win:    {parts:[...seq([523,659,784,1047], .11, {w:'sq',d:.2,v:.24,duty:.25}), {t:.5,w:'sq',f:1319,d:.7,v:.24,duty:.25,tail:1.6},
                     {t:.5,w:'tri',f:659,d:.7,v:.3,tail:1.6}, {t:.5,w:'tri',f:784,d:.7,v:.26,tail:1.6}], pri:1},
     lose:   {parts:seq([392,330,262,196], .2, {w:'tri',d:.34,v:.4,tail:1.6}), pri:1},
+    /* siege */
+    tBuild:  {parts:[{w:'noise',f:900,f2:200,d:.12,v:.32,lp:.35},{w:'sq',f:160,f2:90,d:.12,v:.2,duty:.5},{t:.1,w:'tri',f:880,d:.1,v:.24},{t:.17,w:'tri',f:1320,d:.16,v:.24}], max:2},
+    tUpgrade:{parts:[...seq([523,784,1047,1568], .055, {w:'sq',d:.1,v:.18,duty:.25}), {t:.22,w:'tri',f:2093,f2:2637,d:.3,v:.16,vib:[10,.02]}], max:2},
+    tSell:   {parts:[{w:'sq',f:1319,d:.06,v:.2,duty:.5},{t:.06,w:'sq',f:988,d:.06,v:.2,duty:.5},{t:.12,w:'sq',f:784,d:.14,v:.2,duty:.5,tail:3}], max:2},
+    tBlade:  {parts:[{w:'noise',f:7000,f2:2500,d:.07,v:.12,lp:.6},{w:'sine',f:1400,f2:700,d:.05,v:.05}], vary:.15, gap:60, max:2},
+    tSword:  {parts:[{w:'noise',f:3200,f2:700,d:.12,v:.16,lp:.4},{t:.05,w:'sq',f:620,f2:480,d:.07,v:.07,duty:.2}], vary:.08, gap:90, max:2},
+    tLeak:   {parts:[{w:'saw',f:180,f2:110,d:.28,v:.32,lp:.35},{w:'sq',f:90,d:.24,v:.16,duty:.5}], gap:180, max:2, pri:1},
+    tWave:   {parts:[{w:'saw',f:220,f2:233,d:.5,v:.22,lp:.25,vib:[5,.01]},{t:.05,w:'saw',f:330,f2:349,d:.55,v:.16,lp:.25,tail:1.4}], pri:1},
+    tFreeze: {parts:[{w:'sine',f:2400,f2:900,d:.4,v:.18,vib:[22,.05]},{w:'noise',f:9000,f2:4000,d:.35,v:.1,lp:.7}], max:1},
+    tBurst:  {parts:[{w:'sine',f:300,f2:1200,d:.35,v:.24},{t:.05,w:'tri',f:1568,f2:2093,d:.45,v:.18,tail:1.5},{w:'noise',f:3000,f2:600,d:.4,v:.14,lp:.3}], max:1, pri:1},
+    tWaveSw: {parts:[{w:'noise',f:2400,f2:300,d:.6,v:.3,lp:.25,tail:1.2},{w:'saw',f:140,f2:60,d:.5,v:.18,lp:.3}], max:1, pri:1},
+    tSoldier:{parts:[{w:'noise',f:1200,f2:300,d:.16,v:.18,lp:.3},{w:'sine',f:300,f2:120,d:.16,v:.14}], vary:.1, gap:120, max:2},
   };
 
   /* ---- synthesis ---- */

@@ -50,6 +50,8 @@ Live: https://joshuakim9022.github.io/Chud-leveling/ (GitHub Pages, `main` branc
 - **Depth**: ground image -10000, shadows -5000, anything standing uses its foot y, effects 50000, bars 90000, text 95000. Ranges are ellipses (`SIEGE_RULES.isoY`), use `gdist()` for ground distance.
 - **Blockers** (soldiers, guardian barrier, hero) share one interface: `{x, y, r, cap, engaged:Set, alive(), holdsBoss(), hit(dmg, enemy), stun(s)}`. Bosses ignore blockers unless `holdsBoss()` is true.
 - **Rewards**: the tab is always playable; `siegeEnd()` (ui.js) pays `SIEGE_RULES.reward()` once per day, only after all dailies are done, and records the best stars per map in `S.siege`. Retreating pays nothing.
+- **Sounds**: Siege maps game events to sounds in `SOUND` (siege.js); its own defs are the `t*` entries in audio.js (tBuild, tUpgrade, tSell, tBlade, tSword, tLeak, tWave, tFreeze, tBurst, tWaveSw, tSoldier).
+- **Balance** was tuned with a scripted bot (build/upgrade list executed as gold allows, game stepped by hand). Results are noted above the waves in siege-data.js. Re-run something similar after changing costs, HP or bounties: no-upgrade play should lose on the boss wave, a sensible upgraded defense should win.
 - **Towers ignore real-life stats.** Only the hero reads `computeStats()`, through `SIEGE_HERO.stats(T)`: STR damage, VIT HP/regen, AGI speed, INT ability power/cooldowns, FOC crit, CHA respawn. Milestone passives adjust it in `heroStats()`; milestone abilities (Sprint, Arcane) appear as extra buttons via `SIEGE_HERO.abilities[id].has(unlocks)`.
 - **Hero**: the shared atlas from heroart.js (same weapon-based swings as the gate). Tapping empty ground sets its post; it walks there, holds up to `SIEGE_HERO.block` enemies, steps out to meet enemies near the post and walks back. It dies and respawns at the post after `respawn` seconds.
 
@@ -66,6 +68,6 @@ The shop only buys. Equipping happens on the Hero tab (slot buttons around the c
 
 ## Deploy
 - Repo: `joshuakim9022/Chud-leveling` (renamed from `ascend`). Commit, then **ask before pushing**.
-- Release: bump `VERSION` in `sw.js` (currently `chud-v3`), add new files to `APP_FILES`, push to `main`; Pages rebuilds in about a minute. Installed copies update on the next online open and reload once.
+- Release: bump `VERSION` in `sw.js` (currently `chud-v4`), add new files to `APP_FILES`, push to `main`; Pages rebuilds in about a minute. Installed copies update on the next online open and reload once.
 - The old address `/ascend/` is a redirect page in the separate `joshuakim9022.github.io` repo (its `main` branch), not in this repo.
 - Commits use GitHub's noreply email (set repo-locally).
