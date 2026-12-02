@@ -11,12 +11,12 @@ const DIFF = {
 
 const STAT_KEYS = ['str','vit','int','agi','foc','cha'];
 const STATS = {
-  str:{name:'Strength',     short:'STR', icon:'💪', color:'#ff6b6b', source:'Gym PRs (bench, squat, deadlift vs bodyweight)', effect:'Damage'},
+  str:{name:'Strength',     short:'STR', icon:'💪', color:'#ff5d6c', source:'Gym PRs (bench, squat, deadlift vs bodyweight)', effect:'Damage'},
   vit:{name:'Vitality',     short:'VIT', icon:'❤️', color:'#3ddc97', source:'Cardio, steps, sleep',                          effect:'Max HP, HP regen'},
-  int:{name:'Intelligence', short:'INT', icon:'🧠', color:'#4fb3ff', source:'Study hours, courses, exams',                   effect:'Spell power, cooldowns'},
-  agi:{name:'Agility',      short:'AGI', icon:'🏃', color:'#2ee6d6', source:'Sports, runs, mobility work',                   effect:'Move speed, dodge'},
-  foc:{name:'Focus',        short:'FOC', icon:'🎯', color:'#b48cff', source:'Deep work, reading, meditation',                effect:'Crit chance, accuracy, range'},
-  cha:{name:'Charisma',     short:'CHA', icon:'🗣️', color:'#ffc94d', source:'Social events, languages, networking',          effect:'Allies, shop discount'},
+  int:{name:'Intelligence', short:'INT', icon:'🧠', color:'#4f9dff', source:'Study hours, courses, exams',                   effect:'Spell power, cooldowns'},
+  agi:{name:'Agility',      short:'AGI', icon:'🏃', color:'#ffb02e', source:'Sports, runs, mobility work',                   effect:'Move speed, dodge'},
+  foc:{name:'Focus',        short:'FOC', icon:'🎯', color:'#b07cff', source:'Deep work, reading, meditation',                effect:'Crit chance, accuracy, range'},
+  cha:{name:'Charisma',     short:'CHA', icon:'🗣️', color:'#ff6fd2', source:'Social events, languages, networking',          effect:'Allies, shop discount'},
 };
 
 const RANKS  = [[1,'F'],[5,'E'],[10,'D'],[20,'C'],[35,'B'],[50,'A'],[75,'S'],[100,'SS']];
@@ -191,7 +191,7 @@ const COSMETICS = [
   {id:'o_frost',   kind:'outfit', name:'Frost Flannel',   icon:'🟦', cost:150, img:'-frost'},
   {id:'o_shadow',  kind:'outfit', name:'Shadow Flannel',  icon:'🟪', cost:250, img:'-shadow'},
   {id:'o_gold',    kind:'outfit', name:'Golden Flannel',  icon:'🟨', cost:400, img:'-gold'},
-  {id:'c_azure',   kind:'color',  name:'Azure',        icon:'🔵', cost:0,   accent:'#4fb3ff', accent2:'#8b5cff'},
+  {id:'c_azure',   kind:'color',  name:'Azure',        icon:'🔵', cost:0,   accent:'#33d6ff', accent2:'#3d8bff'},
   {id:'c_royal',   kind:'color',  name:'Royal',        icon:'🟣', cost:100, accent:'#b48cff', accent2:'#ff5ccf'},
   {id:'c_ember',   kind:'color',  name:'Ember',        icon:'🟠', cost:100, accent:'#ff9f43', accent2:'#ff4d6d'},
   {id:'c_toxic',   kind:'color',  name:'Toxic',        icon:'🟢', cost:150, accent:'#3ddc97', accent2:'#c6ff4d'},

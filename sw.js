@@ -1,6 +1,6 @@
 // CHUD Leveling service worker: makes the app work offline.
 // Bump VERSION whenever you change any app file so installed copies pick up the update.
-const VERSION = 'chud-v5';
+const VERSION = 'chud-v6';
 const APP_FILES = [
   './',
   './index.html',
@@ -15,6 +15,9 @@ const APP_FILES = [
   './js/siege-data.js',
   './js/siege.js',
   './js/ui.js',
+  './js/embers.js',
+  './fonts/chakra-petch-500.woff2', './fonts/chakra-petch-600.woff2', './fonts/chakra-petch-700.woff2',
+  './fonts/rajdhani-500.woff2', './fonts/rajdhani-600.woff2', './fonts/rajdhani-700.woff2', './fonts/inter-var.woff2',
   './lib/phaser.min.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -56,13 +59,5 @@ self.addEventListener('fetch', e => {
       return res;
     }))).catch(() => caches.match('./index.html')));
     return;
-  }
-
-  // Google Fonts: serve from cache, refresh in the background.
-  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
-    e.respondWith(caches.open(VERSION).then(c => c.match(req).then(hit => {
-      const net = fetch(req).then(res => { if (res && (res.ok || res.type === 'opaque')) c.put(req, res.clone()); return res; }).catch(() => hit);
-      return hit || net;
-    })));
   }
 });
