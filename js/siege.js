@@ -1,4 +1,4 @@
-/* CHUD Leveling: Siege, an isometric tower defense mode built on Phaser 3. Content lives in js/siege-data.js.
+/* CHUD Leveling: Siege, a tower defense mode built on Phaser 3. Content lives in js/siege-data.js.
 
    SIEGE.start(opts) opens a full-screen match. opts:
      map      map id in SIEGE_MAPS
@@ -8,40 +8,49 @@
      onEnd    (result) => {gold, xp, note} — called once when the match ends
      onClose  () => void — after the player leaves the result screen
 
-   Depth (draw order): ground -10000, ground shadows -5000, everything standing on the ground uses its
-   foot y (so lower on screen = in front), pads y-2, projectiles/effects 50000+, hp bars 90000, text 95000.
-   Simulation runs in fixed steps of real time x speed (1x/2x); pause stops it. Positions are world pixels. */
+   The map is an illustrated image; the world is that image in its own pixels ((0,0) = top-left corner), so the
+   map's normalized positions become world positions by multiplying with its size. layout() fits the whole image
+   on screen (letterboxed) and keeps the HUD off the map's `safe` box.
+   Depth (draw order): ground -10000, ground shadows -5000, pad glows -4000, everything standing on the ground
+   uses its foot y (so lower on screen = in front), projectiles/effects 50000+, hp bars 90000, text 95000.
+   Simulation runs in fixed steps of real time x speed (1x/2x); pause stops it. */
 
 const SIEGE = (() => {
   const RES = 2;                                  // generated art is drawn at 2x and shown at half size (crisp on phones)
-  const Z = {ground:-10000, shadow:-5000, fx:50000, bars:90000, text:95000};
-  const TW = SIEGE_TILE.w, TH = SIEGE_TILE.h;
+  const Z = {ground:-10000, shadow:-5000, pads:-4000, fx:50000, bars:90000, debug:94000, text:95000};
+  const DEBUG_KEY = 'chud.siegeDebug';            // per-device dev setting (Settings > Siege debug overlay)
   let game = null, sc = null, opts = null, MAP = null, R = null, el = {};
-  const iso = (u, v) => ({x:(u - v)*TW/2, y:(u + v)*TH/2});
   const rnd = (a, b) => a + Math.random()*(b - a);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   /* ground distance: the screen is squashed vertically, so a vertical pixel counts for more */
   const gdist = (ax, ay, bx, by) => Math.hypot(ax - bx, (ay - by)/SIEGE_RULES.isoY);
   const inRange = (cx, cy, r, x, y) => gdist(cx, cy, x, y) <= r;
+  const debugOn = () => { try { return localStorage.getItem(DEBUG_KEY) === '1' || /[?&]siegedebug/.test(location.search); } catch (e) { return false; } };
+  const portraitPhone = () => window.matchMedia && matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 900px)').matches;
 
-  /* ---------- seeded random (map decoration is the same every time) ---------- */
-  function rng(seed){ let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000)/100000; }; }
-
-  /* ---------- path ---------- */
-  function buildPath(map){
-    const pts = map.path.map(([u, v]) => iso(u, v)), cum = [0];
-    for (let i = 1; i < pts.length; i++) cum.push(cum[i-1] + Math.hypot(pts[i].x - pts[i-1].x, pts[i].y - pts[i-1].y));
-    const tiles = new Set();
-    for (let i = 1; i < map.path.length; i++) {
-      const [u0, v0] = map.path[i-1], [u1, v1] = map.path[i], n = Math.max(Math.abs(u1-u0), Math.abs(v1-v0));
-      for (let k = 0; k <= n; k++) tiles.add(`${Math.round(u0 + (u1-u0)*k/n)},${Math.round(v0 + (v1-v0)*k/n)}`);
+  /* ---------- map geometry: normalized positions -> world (image) pixels ---------- */
+  function mapGeo(def){
+    const W = def.size.w, H = def.size.h, px = ([x, y]) => ({x:x*W, y:y*H});
+    const ctrl = def.path.map(px), pts = [];
+    // Catmull-Rom through every waypoint, so curves follow the drawn road instead of cutting corners
+    for (let i = 0; i < ctrl.length - 1; i++) {
+      const p0 = ctrl[i-1] || ctrl[i], p1 = ctrl[i], p2 = ctrl[i+1], p3 = ctrl[i+2] || ctrl[i+1];
+      const n = Math.max(2, Math.ceil(Math.hypot(p2.x - p1.x, p2.y - p1.y)/8));
+      for (let s = 0; s < n; s++) { const t = s/n, t2 = t*t, t3 = t2*t, f = k => .5*(2*p1[k] + (p2[k] - p0[k])*t + (2*p0[k] - 5*p1[k] + 4*p2[k] - p3[k])*t2 + (3*p1[k] - p0[k] - 3*p2[k] + p3[k])*t3);
+        pts.push({x:f('x'), y:f('y')}); }
     }
-    return {pts, cum, len:cum[cum.length-1], tiles};
+    pts.push(ctrl[ctrl.length - 1]);
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i-1] + Math.hypot(pts[i].x - pts[i-1].x, pts[i].y - pts[i-1].y));
+    const [sx0, sy0, sx1, sy1] = def.safe || [0, 0, 1, 1];
+    return {W, H, ctrl, path:{pts, cum, len:cum[cum.length-1]}, spots:def.spots.map(px), portal:px(def.portal), base:px(def.base),
+      safe:{x0:sx0*W, y0:sy0*H, x1:sx1*W, y1:sy1*H}};
   }
   function pathAt(d){
     const P = MAP.path; d = clamp(d, 0, P.len);
-    let i = 1; while (i < P.cum.length - 1 && P.cum[i] < d) i++;
-    const a = P.pts[i-1], b = P.pts[i], L = P.cum[i] - P.cum[i-1] || 1, t = (d - P.cum[i-1])/L;
+    let lo = 1, hi = P.cum.length - 1;                       // first point at or past d (binary search)
+    while (lo < hi) { const m = (lo + hi) >> 1; if (P.cum[m] < d) lo = m + 1; else hi = m; }
+    const i = lo, a = P.pts[i-1], b = P.pts[i], L = P.cum[i] - P.cum[i-1] || 1, t = (d - P.cum[i-1])/L;
     const dx = (b.x - a.x)/L, dy = (b.y - a.y)/L;
     return {x:a.x + (b.x - a.x)*t, y:a.y + (b.y - a.y)*t, dx, dy};
   }
@@ -66,7 +75,6 @@ const SIEGE = (() => {
   }
   const ell = (x, cx, cy, rx, ry, fill, stroke, lw) => { x.beginPath(); x.ellipse(cx, cy, rx, ry, 0, 0, Math.PI*2); if (fill) { x.fillStyle = fill; x.fill(); } if (stroke) { x.strokeStyle = stroke; x.lineWidth = lw || 1.5; x.stroke(); } };
   const poly = (x, pts, fill, stroke, lw) => { x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); if (fill) { x.fillStyle = fill; x.fill(); } if (stroke) { x.strokeStyle = stroke; x.lineWidth = lw || 1.5; x.stroke(); } };
-  const diamond = (x, cx, cy, w, h, fill) => poly(x, [[cx, cy - h/2], [cx + w/2, cy], [cx, cy + h/2], [cx - w/2, cy]], fill);
   const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16), f = c => clamp(Math.round(k < 0 ? c*(1 + k) : c + (255 - c)*k), 0, 255);
     return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(f).map(c => c.toString(16).padStart(2, '0')).join(''); };
   const eyes = (x, pts, r, white, pupil) => pts.forEach(([a, b]) => { ell(x, a, b, r, r*1.1, white, OUT, 1); ell(x, a + r*.3, b + r*.15, r*.45, r*.55, pupil); });
@@ -99,61 +107,15 @@ const SIEGE = (() => {
       ell(x,27,80,9,4,'#3a0f1c',OUT,2); ell(x,49,80,9,4,'#3a0f1c',OUT,2); }},
   };
 
+  /* soft radial glow, stretched to an ellipse (the ground is tilted) */
+  function glowTex(key, w, h, stops){
+    canvasTex(key, w, h, x => { const r = Math.max(w, h)/2, g = x.createRadialGradient(r, r, 0, r, r, r); stops.forEach(([o, c]) => g.addColorStop(o, c));
+      x.scale(w/(2*r), h/(2*r)); x.fillStyle = g; x.fillRect(0, 0, 2*r, 2*r); });
+  }
   function makeArt(){
-    const th = MAP.def.theme;
-    // ground tiles: one texture with frames, drawn by a Blitter (thousands of tiles in one draw call)
-    const cell = {w:TW + 8, h:TH + 8}, names = ['g0','g1','g2','g3','gd0','gd1','pe','p0','p1','f0','f1','f2','f3'];
-    const tex = document.createElement('canvas'); tex.width = cell.w*RES*names.length; tex.height = cell.h*RES;
-    const x = tex.getContext('2d'); x.scale(RES, RES);
-    const R0 = rng(99);
-    names.forEach((n, i) => {
-      const cx = i*cell.w + cell.w/2, cy = cell.h/2;
-      x.save(); x.beginPath(); x.rect(i*cell.w, 0, cell.w, cell.h); x.clip();
-      if (n[0] === 'g') {
-        const dark = n[1] === 'd', base = dark ? shade(th.grass, -.28) : shade(th.grass, (i % 4 - 1.5)*.007);
-        diamond(x, cx, cy, TW + 2.5, TH + 1.5, base);
-        x.save(); diamond(x, cx, cy, TW, TH, null); x.clip();
-        for (let k = 0; k < 26; k++) { const px = cx + (R0() - .5)*TW, py = cy + (R0() - .5)*TH; x.fillStyle = R0() < .5 ? shade(base, .12) : shade(base, -.12); x.fillRect(px, py, 1.4, 2.2); }
-        x.restore();
-      } else if (n === 'pe') diamond(x, cx, cy, TW*1.26, TH*1.26, shade(th.dirt2, -.1));
-      else if (n[0] === 'p') {
-        diamond(x, cx, cy, TW*1.12, TH*1.12, n === 'p0' ? th.dirt : shade(th.dirt, -.05));
-        for (let k = 0; k < 10; k++) { const px = cx + (R0() - .5)*TW*.7, py = cy + (R0() - .5)*TH*.6; ell(x, px, py, 1.6 + R0()*1.4, 1 + R0(), R0() < .5 ? th.dirt2 : shade(th.dirt, .25)); }
-      } else {   // flat decals: flowers and tufts
-        const kind = +n[1];
-        if (kind < 2) { for (let k = 0; k < 4; k++) { const px = cx + (R0() - .5)*20, py = cy + (R0() - .5)*8; ell(x, px, py, 2, 1.5, kind ? '#ffd166' : '#ff8fb3'); ell(x, px, py, .8, .7, '#fff8'); } }
-        else if (kind === 2) { x.strokeStyle = shade(th.grass, -.35); x.lineWidth = 1.2; for (let k = -3; k <= 3; k++) { x.beginPath(); x.moveTo(cx + k*1.6, cy + 3); x.lineTo(cx + k*2.4, cy - 3 - Math.abs(k % 2)*2); x.stroke(); } }
-        else { ell(x, cx, cy, 4, 2.4, '#9aa0a8', OUT, 1); ell(x, cx - 1, cy - 1, 2, 1, '#c7ccd4'); }
-      }
-      x.restore();
-    });
-    // kept as a plain canvas: buildMap paints the whole ground from it once (see there)
-    R.tileSheet = {canvas:tex, cell, index:Object.fromEntries(names.map((n, i) => [n, i]))};
-
-    // standing decoration
-    canvasTex('s_tree', 44, 66, x => { x.fillStyle = '#5a3a22'; x.fillRect(19, 40, 6, 22); x.strokeStyle = OUT; x.lineWidth = 1.5; x.strokeRect(19, 40, 6, 22);
-      ell(x, 22, 30, 18, 16, '#2f6b2a', OUT, 2); ell(x, 14, 34, 9, 8, '#2f6b2a'); ell(x, 30, 34, 9, 8, '#2f6b2a'); ell(x, 22, 18, 12, 11, '#3d8a35', OUT, 1.6); ell(x, 17, 15, 5, 4, '#5fb04f'); });
-    canvasTex('s_pine', 36, 70, x => { x.fillStyle = '#4a2f1c'; x.fillRect(15, 54, 6, 12);
-      for (let k = 0; k < 3; k++) poly(x, [[18, 4 + k*14], [33 - k*1, 34 + k*12], [3 + k*1, 34 + k*12]], k ? shade('#2a5c34', k*.06) : '#2a5c34', OUT, 1.8);
-      poly(x, [[18, 8], [22, 22], [14, 22]], '#4d8f55'); });
-    canvasTex('s_rock', 30, 20, x => { poly(x, [[3, 16], [6, 7], [14, 3], [24, 5], [28, 14], [20, 18], [8, 18]], '#8b93a3', OUT, 1.8); poly(x, [[8, 8], [14, 5], [19, 7], [13, 10]], '#b9c0cc'); });
-    canvasTex('s_bush', 30, 20, x => { ell(x, 10, 12, 8, 7, '#3f7d32', OUT, 1.6); ell(x, 20, 12, 8, 7, '#3f7d32', OUT, 1.6); ell(x, 15, 9, 8, 7, '#4f9a3e', OUT, 1.6); ell(x, 12, 7, 3, 2, '#7cc466'); });
-    canvasTex('s_portal', 70, 70, x => { ell(x, 35, 62, 30, 8, 'rgba(0,0,0,.35)'); poly(x, [[6, 64], [6, 26], [14, 10], [35, 2], [56, 10], [64, 26], [64, 64]], '#4b4f5e', OUT, 2.4);
-      poly(x, [[14, 64], [14, 30], [20, 18], [35, 12], [50, 18], [56, 30], [56, 64]], '#160a26');
-      const g = x.createRadialGradient(35, 42, 2, 35, 42, 22); g.addColorStop(0, '#d9b3ff'); g.addColorStop(.5, '#7b2cff'); g.addColorStop(1, 'rgba(60,10,120,0)'); x.fillStyle = g; x.fillRect(12, 14, 46, 50);
-      for (const [a, b] of [[10, 40], [60, 40], [35, 6]]) ell(x, a, b, 3, 3, '#8f97aa', OUT, 1); });
-    canvasTex('s_keep', 96, 84, x => { ell(x, 48, 76, 44, 9, 'rgba(0,0,0,.35)');
-      poly(x, [[8, 78], [8, 30], [26, 30], [26, 78]], '#b8a98c', OUT, 2); poly(x, [[70, 78], [70, 30], [88, 30], [88, 78]], '#b8a98c', OUT, 2);
-      poly(x, [[22, 78], [22, 40], [74, 40], [74, 78]], '#cfc1a3', OUT, 2); poly(x, [[38, 78], [38, 56], [48, 48], [58, 56], [58, 78]], '#4a2f1c', OUT, 2);
-      for (const bx of [8, 14, 20, 70, 76, 82]) poly(x, [[bx, 30], [bx, 24], [bx + 5, 24], [bx + 5, 30]], '#b8a98c', OUT, 1.6);
-      poly(x, [[17, 24], [17, 6]], null, OUT, 1.6); poly(x, [[17, 6], [30, 10], [17, 14]], '#4fb3ff', OUT, 1.4); poly(x, [[79, 24], [79, 6]], null, OUT, 1.6); poly(x, [[79, 6], [92, 10], [79, 14]], '#4fb3ff', OUT, 1.4); });
-    // build spot (empty) and the stone dais a tower stands on
-    canvasTex('s_spot', 64, 44, x => { ell(x, 32, 26, 28, 15, 'rgba(40,28,14,.35)'); ell(x, 32, 25, 25, 13, '#a08a64', OUT, 1.6);
-      for (let k = 0; k < 9; k++) { const a = k/9*Math.PI*2; ell(x, 32 + Math.cos(a)*18, 25 + Math.sin(a)*9, 4, 2.4, '#c4b18a', OUT, 1); }
-      x.fillStyle = '#6b4a2b'; x.fillRect(31, 4, 3, 20); x.strokeStyle = OUT; x.lineWidth = 1.2; x.strokeRect(31, 4, 3, 20);
-      poly(x, [[23, 4], [42, 4], [42, 13], [23, 13]], '#e8d7a8', OUT, 1.4); poly(x, [[30, 8.5], [35, 8.5]], null, '#6b4a2b', 1.6); poly(x, [[32.5, 6], [32.5, 11]], null, '#6b4a2b', 1.6); });
-    canvasTex('s_dais', 64, 40, x => { ell(x, 32, 28, 29, 12, 'rgba(0,0,0,.3)'); poly(x, [[5, 18], [5, 24], [59, 24], [59, 18]], '#6f7484');
-      ell(x, 32, 24, 27, 11, '#6f7484', OUT, 1.8); ell(x, 32, 18, 27, 11, '#9ba1b2', OUT, 1.8); ell(x, 32, 17, 20, 7.5, '#b3b9c8'); ell(x, 26, 15, 7, 2.5, '#d0d5e0'); });
+    glowTex('s_padglow', 70, 34, [[0, 'rgba(200,255,255,.95)'], [.45, 'rgba(90,240,255,.55)'], [1, 'rgba(40,200,255,0)']]);
+    glowTex('s_portalglow', 160, 160, [[0, 'rgba(240,200,255,.9)'], [.35, 'rgba(170,80,255,.55)'], [1, 'rgba(110,30,220,0)']]);
+    glowTex('s_shieldglow', 150, 170, [[0, 'rgba(255,90,90,.95)'], [.5, 'rgba(255,30,50,.5)'], [1, 'rgba(255,0,30,0)']]);
     // effects
     canvasTex('s_slash', 40, 40, x => { x.strokeStyle = '#fff'; x.lineWidth = 4; x.beginPath(); x.arc(20, 20, 15, -2.4, .3); x.stroke(); x.lineWidth = 1.5; x.beginPath(); x.arc(20, 20, 11, -2.2, .1); x.stroke(); });
     canvasTex('s_spark', 8, 8, x => ell(x, 4, 4, 3, 3, '#fff'));
@@ -171,82 +133,81 @@ const SIEGE = (() => {
     for (const k in ENEMY_ART) { const a = ENEMY_ART[k]; canvasTex('s_e_' + k, a.w, a.h, x => a.draw(x)); }
   }
 
-  /* ---------- map: ground, decoration, spots ---------- */
+  /* ---------- map: the illustrated background, pads, portal and base ---------- */
   function buildMap(){
-    const def = MAP.def, P = MAP.path, view = def.view, R0 = rng(def.seed || 1);
-    /* The ground is painted once into one canvas and shown as a single image (a Blitter can't be scaled, and
-       thousands of tile sprites would be wasteful). K = canvas pixels per world pixel: sharper on hi-dpi
-       screens, but the canvas must stay well under GPU texture limits (4096). */
-    const GX = 1150, GY = 680;                       // how far the ground extends (wide desktop screens)
-    const K = (window.devicePixelRatio || 1) >= 2 ? 1.25 : 1;
-    const gc = document.createElement('canvas'); gc.width = Math.ceil(2*GX*K); gc.height = Math.ceil(2*GY*K);
-    const gx = gc.getContext('2d'); gx.fillStyle = shade(def.theme.grass, -.28); gx.fillRect(0, 0, gc.width, gc.height);
-    const TS = R.tileSheet, cw = TS.cell.w, ch = TS.cell.h;
-    const put = (frame, wx, wy) => { const i = TS.index[frame];
-      gx.drawImage(TS.canvas, i*cw*RES, 0, cw*RES, ch*RES, (wx - cw/2 + GX)*K, (wy - ch/2 + GY)*K, cw*K, ch*K); };
-    const spotSet = new Set(def.spots.map(([u, v]) => `${u},${v}`));
-    const inView = (wx, wy, m = 0) => Math.abs(wx) <= view.w/2 + m && Math.abs(wy) <= view.h/2 + m;
-    const span = Math.ceil((GX/(TW/2) + GY/(TH/2))/2) + 2;
-    const tiles = [];
-    for (let u = -span; u <= span; u++) for (let v = -span; v <= span; v++) { const p = iso(u, v); if (Math.abs(p.x) > GX || Math.abs(p.y) > GY) continue; tiles.push({u, v, x:p.x, y:p.y}); }
-    tiles.sort((a, b) => a.y - b.y);
-    for (const t of tiles) put('g' + (((t.u*7 + t.v*13) % 4 + 4) % 4), t.x, t.y);
-    const pathTiles = [...P.tiles].map(k => { const [u, v] = k.split(',').map(Number); return {u, v, ...iso(u, v)}; });
-    for (const t of pathTiles) put('pe', t.x, t.y);
-    for (const t of pathTiles) put(((t.u + t.v) % 2 + 2) % 2 ? 'p0' : 'p1', t.x, t.y);
-    // flat decals + standing decoration, kept off the path and the build spots
-    const near = (x, y) => nearestOnPath(x, y).dist;
-    const nearSpot = (x, y) => def.spots.some(([u, v]) => { const s = iso(u, v); return gdist(x, y, s.x, s.y) < 64; });
-    for (const t of tiles) {
-      const k = `${t.u},${t.v}`; if (P.tiles.has(k) || spotSet.has(k)) continue;
-      const dp = near(t.x, t.y), view0 = inView(t.x, t.y);
-      if (R0() < .18 && dp > 30) put('f' + Math.floor(R0()*4), t.x + (R0() - .5)*20, t.y + (R0() - .5)*8);
-      const roll = R0();
-      if (dp < 46 || nearSpot(t.x, t.y)) continue;
-      const p = view0 ? .07 : (inView(t.x, t.y, 70) ? .22 : .32);
-      if (roll < p) {
-        const kind = R0(), tx = t.x + (R0() - .5)*14, ty = t.y + (R0() - .5)*6;
-        const key = kind < .38 ? 's_tree' : kind < .7 ? 's_pine' : kind < .85 ? 's_bush' : 's_rock';
-        const im = sc.add.image(tx, ty, key).setOrigin(.5, key === 's_tree' || key === 's_pine' ? .93 : .8).setScale((.85 + R0()*.3)/RES).setDepth(ty);
-        if (R0() < .5) im.setFlipX(true);
-      }
-    }
-    if (sc.textures.exists('s_ground')) sc.textures.remove('s_ground');
-    sc.textures.addCanvas('s_ground', gc);
-    sc.add.image(-GX, -GY, 's_ground').setOrigin(0).setScale(1/K).setDepth(Z.ground);
-    // the way in and the castle at the end
-    const pin = pathAt(26); sc.add.image(pin.x, pin.y + 6, 's_portal').setOrigin(.5, .92).setScale(1/RES).setDepth(pin.y + 6);
-    const pout = pathAt(P.len - 20); sc.add.image(pout.x, pout.y + 10, 's_keep').setOrigin(.5, .92).setScale(.9/RES).setDepth(pout.y + 10);
-    R.portalFx = sc.add.particles(pin.x, pin.y - 18, 's_spark', {speed:{min:6, max:24}, lifespan:900, scale:{start:.5, end:0}, alpha:{start:.8, end:0}, frequency:120, tint:[0xb48cff, 0x7b2cff], blendMode:'ADD'}).setDepth(pin.y + 7);
-    // build spots
-    R.spots = def.spots.map(([u, v], i) => {
-      const p = iso(u, v), img = sc.add.image(p.x, p.y, 's_spot').setOrigin(.5, 25/44).setScale(1/RES).setDepth(p.y - 2);
-      return {i, u, v, x:p.x, y:p.y, img, tower:null};
-    });
+    const G = MAP;
+    sc.add.image(0, 0, 'siegeMap').setOrigin(0).setDisplaySize(G.W, G.H).setDepth(Z.ground);
+    // build pads are part of the art; each gets a glow that brightens on hover / selection
+    R.spots = G.spots.map((p, i) => ({i, x:p.x, y:p.y, tower:null, glowA:0,
+      glow:sc.add.image(p.x, p.y, 's_padglow').setScale(1.05/RES).setBlendMode('ADD').setAlpha(0).setDepth(Z.pads)}));
+    // the portal pulses while a wave is spawning; the shield flashes red on a leak and shows the lives left
+    R.portalGlow = sc.add.image(G.portal.x, G.portal.y + 6, 's_portalglow').setScale(1/RES).setBlendMode('ADD').setAlpha(0).setDepth(Z.shadow + 10);
+    R.portalFx = sc.add.particles(G.portal.x, G.portal.y + 10, 's_spark', {x:{min:-26, max:26}, y:{min:-40, max:40}, speed:{min:6, max:30}, lifespan:900, scale:{start:.6, end:0},
+      alpha:{start:.8, end:0}, frequency:70, emitting:false, tint:[0xd9b3ff, 0x9b4bff], blendMode:'ADD'}).setDepth(Z.shadow + 11);
+    R.shieldGlow = sc.add.image(G.base.x, G.base.y, 's_shieldglow').setScale(1/RES).setBlendMode('ADD').setAlpha(0).setDepth(Z.shadow + 10);
+    R.livesTxt = sc.add.text(G.base.x, G.base.y + 66, '', {fontFamily:'Rajdhani, system-ui, sans-serif', fontStyle:'bold', fontSize:'22px', color:'#ffe3e8',
+      stroke:'#3a000c', strokeThickness:5, resolution:2, backgroundColor:'rgba(40,0,10,.55)', padding:{x:8, y:2}}).setOrigin(.5).setDepth(Z.text - 1);
     R.shadowG = sc.add.graphics().setDepth(Z.shadow);
     R.barG = sc.add.graphics().setDepth(Z.bars);
     R.rangeG = sc.add.graphics().setDepth(Z.shadow + 1);
+    R.debugG = sc.add.graphics().setDepth(Z.debug);
+    R.debugTx = [];
+    setDebug(debugOn());
+  }
+  /* debug overlay: the smoothed path (and its waypoints), lane edges, pads and the safe box, to check alignment */
+  function setDebug(on){
+    if (!R || !R.debugG) return;
+    R.debug = on; const g = R.debugG.clear(); R.debugTx.forEach(t => t.destroy()); R.debugTx = [];
+    if (!on) return;
+    const P = MAP.path.pts, s = MAP.def.spread || 6;
+    for (const off of [-s, s]) { g.lineStyle(1.5, 0xff9f43, .8).beginPath();
+      P.forEach((p, i) => { const q = pathAt(MAP.path.cum[i]), x = p.x - q.dy*off, y = p.y + q.dx*off*.5; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.strokePath(); }
+    g.lineStyle(3, 0xffff00, .95).beginPath(); P.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokePath();
+    g.fillStyle(0xff00ff, 1); MAP.ctrl.forEach(p => g.fillCircle(p.x, p.y, 4));
+    const S = MAP.safe; g.lineStyle(2, 0x3ddc97, .8).strokeRect(S.x0, S.y0, S.x1 - S.x0, S.y1 - S.y0);
+    const tx = (x, y, t, c) => R.debugTx.push(sc.add.text(x, y, t, {fontFamily:'monospace', fontSize:'13px', color:c, stroke:'#000', strokeThickness:3}).setOrigin(.5).setDepth(Z.debug + 1));
+    MAP.spots.forEach((p, i) => { g.lineStyle(2, 0xff3344, 1).strokeCircle(p.x, p.y, 7).lineBetween(p.x - 11, p.y, p.x + 11, p.y).lineBetween(p.x, p.y - 11, p.x, p.y + 11); tx(p.x + 16, p.y + 12, 'P' + i, '#ff8090'); });
+    g.lineStyle(2, 0xd9b3ff, 1).strokeCircle(MAP.portal.x, MAP.portal.y, 12); tx(MAP.portal.x, MAP.portal.y - 22, 'portal', '#d9b3ff');
+    g.lineStyle(2, 0xff5c5c, 1).strokeCircle(MAP.base.x, MAP.base.y, 12); tx(MAP.base.x, MAP.base.y - 22, 'base', '#ff8f8f');
   }
 
-  /* ---------- camera: fit the playfield between the HUD and the bottom bar ---------- */
+  /* ---------- layout: fit the whole image (letterboxed) with the HUD off the safe box ----------
+     Two HUD arrangements are tried: bars (top and bottom strips) and rails (left and right columns, which suit
+     wide phone screens in landscape). The one that lets the map be drawn larger wins. */
+  function fitFor(W, H, ins){
+    const G = MAP, S = G.safe, l = ins.l, r = ins.r, t = ins.t, b = ins.b;
+    const z = Math.min(W/G.W, H/G.H, (W - l - r)/(S.x1 - S.x0), (H - t - b)/(S.y1 - S.y0),
+      (W - l)/(G.W - S.x0), (W - r)/S.x1, (H - t)/(G.H - S.y0), (H - b)/S.y1);
+    const ox = clamp((W - G.W*z)/2, Math.max(0, l - S.x0*z), Math.min(W - G.W*z, W - r - S.x1*z));
+    const oy = clamp((H - G.H*z)/2, Math.max(0, t - S.y0*z), Math.min(H - G.H*z, H - b - S.y1*z));
+    return {z, ox, oy};
+  }
+  function hudInsets(mode){
+    el.root.classList.toggle('rails', mode === 'rails');
+    const W = window.innerWidth, H = window.innerHeight, a = el.hud.getBoundingClientRect(), b = el.bar.getBoundingClientRect();
+    return mode === 'rails' ? {l:a.right + 4, r:W - b.left + 4, t:0, b:0} : {l:0, r:0, t:a.bottom + 2, b:H - b.top + 2};
+  }
   function layout(){
     if (!sc || !el.root) return;
-    const cam = sc.cameras.main, W = sc.scale.width, H = sc.scale.height, v = MAP.def.view;
-    const top = el.hud ? el.hud.getBoundingClientRect().bottom + 4 : 60, bottom = el.bar ? H - el.bar.getBoundingClientRect().top + 4 : 80;
-    const z = Math.min(W/v.w, (H - top - bottom)/v.h, 2.2);
-    cam.setZoom(z);
-    cam.centerOn(0, (H/2 - (top + (H - top - bottom)/2))/z);
+    const cam = sc.cameras.main, W = sc.scale.width, H = sc.scale.height;
+    const bars = fitFor(W, H, hudInsets('bars')), rails = fitFor(W, H, hudInsets('rails'));
+    const f = rails.z > bars.z*1.04 ? rails : bars;
+    el.root.classList.toggle('rails', f === rails);
+    cam.setZoom(f.z);
+    cam.centerOn((W/2 - f.ox)/f.z, (H/2 - f.oy)/f.z);
+    R.fit = f;
   }
   const toScreen = (x, y) => { const c = sc.cameras.main, wv = c.worldView; return {x:(x - wv.x)*c.zoom, y:(y - wv.y)*c.zoom}; };
 
   /* ---------- enemies ---------- */
   function spawnEnemy(type, hpMul, wave){
     const def = SIEGE_ENEMIES[type]; if (!def) return;
-    const e = {type, def, wave, d:0, off:(Math.random()*2 - 1)*(def.spread || 6), hp:def.hp*hpMul, maxHp:def.hp*hpMul, armor:def.armor || 0, shred:0,
+    const e = {type, def, wave, d:0, off:(Math.random()*2 - 1)*Math.max(def.spread || 0, MAP.def.spread || 6), hp:def.hp*hpMul, maxHp:def.hp*hpMul, armor:def.armor || 0, shred:0,
       speed:def.speed*rnd(.94, 1.06), slowPct:0, slowUntil:0, frozenUntil:0, stunUntil:0, bleed:null, haunt:1, blockedBy:null, dead:false, boss:!!def.boss,
       seed:Math.random()*10, nextStomp:R.t + (def.stomp ? def.stomp.every : 0), flash:0};
     const p = pathAt(0); e.x = p.x; e.y = p.y;
-    e.img = sc.add.image(e.x, e.y, 's_e_' + def.art).setOrigin(.5, 1).setScale(1/RES);
+    e.img = sc.add.image(e.x, e.y, 's_e_' + def.art).setOrigin(.5, 1).setScale(1/RES).setAlpha(0);
+    sc.tweens.add({targets:e.img, alpha:1, duration:350});        // steps out of the portal
     R.enemies.push(e); R.waveLeft[wave] = (R.waveLeft[wave] || 0) + 1;
     if (e.boss) { R.boss = e; el.boss.classList.add('on'); banner(def.name.toUpperCase(), 'The boss has arrived!'); sc.cameras.main.shake(400, .006); fx('bossIn'); }
     return e;
@@ -296,6 +257,11 @@ const SIEGE = (() => {
     e.dead = true; release(e); e.img.destroy();
     R.lives = Math.max(0, R.lives - e.def.leak); R.stats.leaked += e.def.leak;
     fx('leak'); el.lives.parentElement.classList.remove('hurt'); void el.lives.offsetWidth; el.lives.parentElement.classList.add('hurt');
+    // the shield flashes red
+    sc.tweens.killTweensOf([R.shieldGlow, R.livesTxt]);
+    R.shieldGlow.setAlpha(1); sc.tweens.add({targets:R.shieldGlow, alpha:0, duration:700, ease:'Quad.easeIn'});
+    R.livesTxt.setScale(1.35); sc.tweens.add({targets:R.livesTxt, scale:1, duration:350, ease:'Back.easeOut'});
+    sc.cameras.main.shake(140, .003);
     if (e.boss) { el.boss.classList.remove('on'); R.boss = null; }
     waveDone(e.wave);
     if (R.lives <= 0) finish(false);
@@ -324,7 +290,7 @@ const SIEGE = (() => {
     const w = waves[i];
     for (const [type, count, gap, at] of w.groups) for (let k = 0; k < count; k++) R.queue.push({t:R.t + (at || 0) + k*gap, type, hp:w.hp, wave:i});
     R.queue.sort((a, b) => a.t - b.t);
-    banner(w.boss ? 'FINAL WAVE' : `WAVE ${i+1}`, w.boss ? 'The Gate Tyrant approaches' : waveHint(w));
+    banner(w.boss ? 'FINAL WAVE' : `WAVE ${i+1}`, w.boss ? 'Stop the Gate Tyrant before it reaches the base' : waveHint(w));
     fx(w.boss ? 'bossWave' : 'wave');
     R.started = true;
   }
@@ -373,8 +339,8 @@ const SIEGE = (() => {
     R.gold -= def.cost;
     const t = {id:R.nextId++, typeId, def, spot, x:spot.x, y:spot.y, tiers:[0, 0, 0], spent:def.cost, mode:'first', cd:.4, kills:0, dealt:0, atkFlip:0,
       soldiers:[], barrier:null, abilityAt:0};
-    spot.tower = t; spot.img.setTexture('s_dais').setOrigin(.5, 18/40);
-    t.sprite = sc.add.sprite(t.x, t.y - 8, def.atlas, def.anims.idle[0]).setScale(def.scale).setDepth(t.y);
+    spot.tower = t;
+    t.sprite = sc.add.sprite(t.x, t.y + 1, def.atlas, def.anims.idle[0]).setScale(def.scale).setDepth(t.y);
     t.sprite.play(def.atlas + ':idle');
     t.stats = statsOf(def, t.tiers);
     R.towers.push(t);
@@ -387,7 +353,7 @@ const SIEGE = (() => {
     R.gold += refund; floatText(t.x, t.y - 50, '+' + refund, '#ffc94d', true);
     t.soldiers.forEach(s => removeBlocker(s)); if (t.barrier) removeBlocker(t.barrier);
     t.sprite.destroy(); for (const k of ['glow', 'aura', 'sparks', 'halo']) if (t[k]) { sc.tweens.killTweensOf(t[k]); t[k].destroy(); }
-    t.spot.tower = null; t.spot.img.setTexture('s_spot').setOrigin(.5, 25/44);
+    t.spot.tower = null;
     R.towers = R.towers.filter(x => x !== t);
     burst(t.x, t.y - 10, 0xc9b38a, 10); fx('sell');
   }
@@ -698,8 +664,20 @@ const SIEGE = (() => {
       g.fillEllipse(e.x, e.y, s*2.1, s*.9);
       if (e.hp < e.maxHp && !e.boss) { const w = Math.max(16, s*2), y = e.y - e.img.displayHeight - 6; bars.fillStyle(0x000000, .7).fillRect(e.x - w/2 - 1, y - 1, w + 2, 5); bars.fillStyle(e.armor - e.shred > .05 ? 0x9fb2d9 : 0x5cff8f).fillRect(e.x - w/2, y, w*clamp(e.hp/e.maxHp, 0, 1), 3); }
     }
-    for (const t of R.towers) g.fillEllipse(t.x, t.y - 2, 30, 11);
+    for (const t of R.towers) g.fillEllipse(t.x, t.y + 1, 30, 11);
     drawHero(g, bars);
+    // pads: an empty pad glows when hovered, brighter (pulsing) while its build menu is open
+    const dt = Math.min(.1, sc.game.loop.delta/1000), selSpot = R.sel && R.sel.spot;
+    for (const s of R.spots) {
+      const want = s === selSpot ? .75 + .25*Math.sin(sc.game.loop.time/130) : (s === R.hover && !s.tower ? .7 : 0);
+      s.glowA += (want - s.glowA)*Math.min(1, dt*14); s.glow.setAlpha(s.glowA).setVisible(s.glowA > .01);
+    }
+    // portal: pulses while the current wave is still spawning
+    const spawning = R.wave >= 0 && !R.waveSpawned[R.wave] && !R.over;
+    R.portalA = (R.portalA || 0) + ((spawning ? .55 + .3*Math.sin(R.t*6) : 0) - (R.portalA || 0))*Math.min(1, dt*6);
+    R.portalGlow.setAlpha(R.portalA).setScale((.9 + .12*Math.sin(R.t*6))/RES);
+    if (R.portalFx.emitting !== spawning) R.portalFx.emitting = spawning;
+    const lt = '❤ ' + R.lives; if (R.livesTxt.text !== lt) R.livesTxt.setText(lt);
     for (const b of R.blockers) {
       if (b.dead || b.kind === 'hero') continue;
       if (b.kind === 'soldier') { b.img.setPosition(b.x, b.y).setDepth(b.y); g.fillEllipse(b.x, b.y, 16, 6); }
@@ -725,7 +703,10 @@ const SIEGE = (() => {
       <div class="s-panel" id="sPanel"></div>
       <div class="s-toast" id="sToast"></div>
       <div class="g-banner" id="sBanner"></div>
-      <div class="g-modal" id="sModal"></div>`;
+      <div class="g-modal" id="sModal"></div>
+      <div class="s-rotate"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="20" y="8" width="24" height="44" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="32" cy="46" r="2" fill="currentColor"/>
+        <path d="M50 22a20 20 0 0 1 4 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M50 42l4-2 2 4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <b>Rotate your phone</b><span>Siege plays in landscape</span></div>`;
     document.body.appendChild(g); document.body.classList.add('in-gate');
     const $$ = id => document.getElementById(id);
     el = {root:g, hud:$$('sHud'), bar:$$('sBar'), lives:$$('sLives'), gold:$$('sGold'), wave:$$('sWave'), speed:$$('sSpeed'), next:$$('sNext'), nextT:$$('sNextT'), nextFill:$$('sNextFill'),
@@ -744,6 +725,7 @@ const SIEGE = (() => {
     if (R.paused) return;
     if (k === 'f') el.speed.click();
     if (k === 'n' || k === 'enter') el.next.click();
+    if (k === 'g' && debugOn()) setDebug(!R.debug);      // only once the debug overlay is enabled in Settings
     const ab = Object.keys(R.abil || {})[+k - 1]; if (ab) cast(ab);
   }
   function onVis(){ if (document.hidden && R && !R.over && !R.paused) pause(true); }
@@ -752,7 +734,7 @@ const SIEGE = (() => {
     if (game) { game.destroy(true); game = null; }
     sc = null; R = null; MAP = null;
     if (el.root) el.root.remove(); el = {};
-    document.body.classList.remove('in-gate');
+    document.body.classList.remove('in-gate'); lockLandscape(false);
   }
   function hud(){
     el.lives.textContent = R.lives; el.gold.textContent = R.gold;
@@ -777,11 +759,22 @@ const SIEGE = (() => {
   function onTap(p){
     if (!R || R.over || R.paused) return;
     const x = p.worldX, y = p.worldY;
-    const spot = R.spots.find(s => Math.abs(s.x - x) < 30 && y > s.y - (s.tower ? 62 : 26) && y < s.y + 16);
+    const spot = spotAt(x, y, p.pointerType === 'touch' || (p.event && p.event.pointerType === 'touch') ? 1.35 : 1);
     if (spot) { openSpot(spot); return; }
     if (R.sel) { closeMenus(); return; }
     heroMoveTo(x, y);
   }
+  /* the pad under a point: the pad itself, or the tower standing on it. k widens the target for fingers. */
+  function spotAt(x, y, k = 1){
+    let best = null, bd = Infinity;
+    for (const s of R.spots) {
+      const dx = Math.abs(s.x - x), dy = y - s.y;
+      if (dx > 26*k || dy > 16*k || dy < -(s.tower ? 64 : 18)*k) continue;
+      const d = dx + Math.abs(dy - (s.tower ? -24 : 0))*.5; if (d < bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+  function onHover(p){ R && (R.hover = (!R.over && !R.paused && spotAt(p.worldX, p.worldY)) || null); }
   function openSpot(spot){
     R.sel = {spot, tower:spot.tower};
     sfx.tap && sfx.tap();
@@ -798,7 +791,11 @@ const SIEGE = (() => {
   function placePop(spot){
     const s = toScreen(spot.x, spot.y), W = window.innerWidth, H = window.innerHeight, r = el.pop.getBoundingClientRect();
     let left = clamp(s.x - r.width/2, 8, W - r.width - 8), top = s.y - r.height - 30;
-    if (top < 70) top = Math.min(H - r.height - 90, s.y + 24);
+    if (top < 8) top = s.y + 24;                                       // no room above: below the pad
+    if (top + r.height > H - 8) {                                      // short screen (phone landscape): beside it
+      top = clamp(s.y - r.height/2, 8, H - r.height - 8);
+      left = s.x + 40 + r.width < W - 8 ? s.x + 40 : Math.max(8, s.x - 40 - r.width);
+    }
     el.pop.style.left = left + 'px'; el.pop.style.top = top + 'px';
   }
   function openPanel(t){
@@ -854,7 +851,7 @@ const SIEGE = (() => {
   function makeHero(){
     if (!opts.T) return null;
     const st = heroStats(), key = HEROART.prepare(sc, opts.outfit), style = HEROART.styleOf(opts.weapon);
-    const post = pathAt(MAP.path.len*.52), sx = post.x + 34, sy = post.y + 10;
+    const post = pathAt(MAP.path.len*.5), sx = post.x, sy = post.y;                 // starts on the road, mid-map
     const img = sc.add.sprite(sx, sy, key, HEROART.FIRST).setScale(SIEGE_HERO.scale);
     img.play(HEROART.anim(key, 'idle'));
     const h = {kind:'hero', st, key, style, fx:HEROART.FX[style], img, x:sx, y:sy, px:sx, py:sy, tx:null, ty:null, r:12, cap:SIEGE_HERO.block, engaged:new Set(),
@@ -869,7 +866,7 @@ const SIEGE = (() => {
   }
   function heroMoveTo(x, y){
     const h = R.hero; if (!h) return;
-    const v = MAP.def.view; x = clamp(x, -v.w/2 + 12, v.w/2 - 12); y = clamp(y, -v.h/2 + 30, v.h/2 - 12);
+    const S = MAP.safe; x = clamp(x, S.x0, S.x1); y = clamp(y, S.y0 + 20, S.y1);
     h.px = x; h.py = y;                                   // new post: the hero holds here
     if (h.dead) return;
     h.tx = x; h.ty = y;
@@ -976,7 +973,7 @@ const SIEGE = (() => {
     R.paused = on;
     if (on) {
       el.modal.innerHTML = `<div class="g-card"><h3>PAUSED</h3><p>${MAP.def.name} · wave ${Math.max(0, R.wave + 1)}/${MAP.def.waves.length} · ❤ ${R.lives}</p>
-        <div class="g-keys">Tap a stone to build · tap a tower to upgrade or sell · F speed · N next wave</div>
+        <div class="g-keys">Tap a glowing pad to build · tap a tower to upgrade or sell · F speed · N next wave</div>
         <div class="g-btns"><button class="btn" id="sResume">Resume</button><button class="btn danger" id="sQuit">Retreat</button></div>
         <div class="g-btns"><button class="btn ghost" id="sSnd">${AUDIO.muted ? '🔇 Sound off' : '🔊 Sound on'}</button></div></div>`;
       el.modal.classList.add('on');
@@ -1014,6 +1011,7 @@ const SIEGE = (() => {
     sc = this;
     for (const id in SIEGE_TOWERS) { const d = SIEGE_TOWERS[id]; if (!this.textures.exists(d.atlas)) this.load.atlas(d.atlas, `assets/atlas/${d.atlas}.png`, `assets/atlas/${d.atlas}.json`); }
     HEROART.preload(this);
+    if (!this.textures.exists('siegeMap')) this.load.image('siegeMap', MAP.def.image);
   }
   function create(){
     sc = this;
@@ -1025,9 +1023,10 @@ const SIEGE = (() => {
       d.anims.attack.forEach((fr, i) => mk(d.atlas + ':attack' + i, fr, 14, 0));
     }
     this.input.on('pointerdown', onTap);
+    this.input.on('pointermove', onHover);
     this.scale.on('resize', () => { layout(); if (R && R.sel && !R.sel.tower) placePop(R.sel.spot); });
     layout();
-    banner(MAP.def.name.toUpperCase(), 'Build on the stones, then start the first wave');
+    banner(MAP.def.name.toUpperCase(), 'Build on the glowing pads, then start the first wave');
   }
   function step(dt){
     R.t += dt;
@@ -1044,10 +1043,21 @@ const SIEGE = (() => {
   }
   function update(time, delta){
     if (!R) return;
-    if (!R.over && !R.paused) { const dt = Math.min(delta, 50)/1000; for (let i = 0; i < R.speed; i++) { step(dt); if (R.over) break; } }
+    // held in portrait on a phone: the rotate overlay covers the game and time stands still
+    if (!R.over && !R.paused && !portraitPhone()) { const dt = Math.min(delta, 50)/1000; for (let i = 0; i < R.speed; i++) { step(dt); if (R.over) break; } }
     draw(); hud();
   }
 
+  /* Ask for landscape while Siege is open. Browsers only allow this in fullscreen or an installed app, so it
+     often fails quietly; the rotate overlay (CSS, .s-rotate) covers the rest. */
+  let locked = false;
+  function lockLandscape(on){
+    const so = screen.orientation;
+    try {
+      if (on && so && so.lock) so.lock('landscape').then(() => { locked = true; }, () => {});
+      else if (!on && locked && so && so.unlock) { so.unlock(); locked = false; }
+    } catch (e) {}
+  }
   /* ---------- start ---------- */
   function loadPhaser(){
     if (window.Phaser) return Promise.resolve();
@@ -1057,18 +1067,18 @@ const SIEGE = (() => {
     if (game) return false;
     opts = o;
     const def = SIEGE_MAPS[o.map] || SIEGE_MAPS[Object.keys(SIEGE_MAPS)[0]];
-    MAP = {def, path:buildPath(def)};
+    MAP = {def, ...mapGeo(def)};
     R = {t:0, speed:1, paused:false, over:false, lives:SIEGE_RULES.lives, gold:def.startGold, wave:-1, countdown:0, queue:[], waveLeft:{}, waveSpawned:{}, wavePaid:{},
       enemies:[], towers:[], blockers:[], effects:[], later:[], texts:[], nextId:1, sel:null, boss:null, hero:null, rallyUntil:0, stats:{kills:0, dmg:0, leaked:0}};
-    buildDom();
+    buildDom(); lockLandscape(true);
     try { await loadPhaser(); } catch (e) { el.modal.innerHTML = `<div class="g-card"><h3>Couldn't load the game engine</h3><p>Check your connection once so it can be saved for offline play.</p><div class="g-btns"><button class="btn" id="sDone">Back</button></div></div>`; el.modal.classList.add('on'); document.getElementById('sDone').onclick = teardown; return false; }
     game = new Phaser.Game({
-      type: Phaser.AUTO, parent: 'sCanvas', backgroundColor: def.theme.grass,
+      type: Phaser.AUTO, parent: 'sCanvas', backgroundColor: '#04060c',
       scale: {mode: Phaser.Scale.RESIZE, width: '100%', height: '100%'},
       fps: {target: 60}, input: {keyboard: false}, render: {antialias: true},
       scene: {preload, create, update},
     });
     return true;
   }
-  return {start, _debug:() => ({R, MAP, sc, game, api:{build, sell, upgrade, startWave, pathState, statsOf, spawnEnemy, finish}})};
+  return {start, setDebug:on => setDebug(on), _debug:() => ({R, MAP, sc, game, api:{build, sell, upgrade, startWave, pathState, statsOf, spawnEnemy, finish}})};
 })();

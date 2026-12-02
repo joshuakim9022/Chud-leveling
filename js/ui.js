@@ -636,7 +636,7 @@ VIEWS.siege = function(){
     nodailies:`Add a daily quest and finish it to earn the daily reward. You can still play now.`,
   }[rw.state];
   const maps = Object.entries(SIEGE_MAPS).map(([id, m]) => { const b = S.siege.best[id];
-    return `<div class="smap"><div class="smap-art"><span>🏰</span></div><div class="smap-b"><b>${esc(m.name)}</b><small>${m.waves.length} waves · boss on the last</small>
+    return `<div class="smap"><div class="smap-art" style="background-image:url(${m.image})"></div><div class="smap-b"><b>${esc(m.name)}</b><small>${m.waves.length} waves · boss on the last</small>
       <div class="s-stars sm">${starRow(b ? b.stars : 0)}</div><small class="muted">${b ? (b.win ? `Best: won with ${b.lives} lives` : `Best: reached wave ${b.wave}`) : 'Not played yet'}</small></div>
       <button class="btn big" data-act="playSiege" data-id="${id}">Play</button></div>`; }).join('');
   const towers = Object.values(SIEGE_TOWERS).map(t => `<div class="gab"><span>${t.icon}</span><div><b>${esc(t.name)}</b> <em class="scost">🪙 ${t.cost}</em><small>${esc(t.blurb)} Paths: ${t.paths.map(p=>p.name).join(', ')}.</small></div></div>`).join('');
@@ -645,7 +645,7 @@ VIEWS.siege = function(){
     ['✨','Ability power',Math.round(h.power*100)+'%'],['⏱️','Cooldowns','−'+Math.round(h.cdr*100)+'%'],['🎯','Crit',Math.round(h.crit*100)+'%'],['⏳','Respawn',h.respawn.toFixed(1)+'s']];
   return `<div class="grid2">
     <div style="display:grid;gap:14px;align-content:start">
-      <section class="panel siegep"><div class="panel-h"><div><h3>Siege</h3><div class="sub">Tower defense · defend the keep for 15 waves</div></div></div>
+      <section class="panel siegep"><div class="panel-h"><div><h3>Siege</h3><div class="sub">Tower defense · hold the base for 15 waves</div></div></div>
         <div class="sysmsg small">${rwText}</div>
         <div class="smaps">${maps}</div>
         <p class="muted small">Stars come from lives left: ${SIEGE_RULES.stars[0]}+ for ★★★, ${SIEGE_RULES.stars[1]}+ for ★★. ${S.siege.wins} wins in ${S.siege.plays} matches.</p></section>
@@ -780,6 +780,8 @@ function openSettings(){
       <button class="btn ghost" id="sExport">Export save</button>
       <button class="btn ghost" id="sImport">Import save</button>
       <input type="file" id="sFile" accept="application/json,.json" style="display:none"></div></div>
+    <div class="field"><label>Developer</label><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)">
+      <input type="checkbox" id="sDbg"> Siege debug overlay (road path and pad markers; G toggles it in a match)</label></div>
     <div class="sysmsg"><b>How it works</b><ul>
       <li>Complete quests to earn EXP and gold. Log real-life activity to grow your stats.</li>
       <li>Each level gives +1 to all six stats and 1 free point to spend.</li>
@@ -794,6 +796,9 @@ function openSettings(){
   $('sMute').onclick = ()=>{ AUDIO.toggleMute(); S.sound = !AUDIO.muted; save(); paintSound(); if (!AUDIO.muted) sfx.done(); };
   $('sVol').oninput = e=>{ AUDIO.setVol(e.target.value/100); if (AUDIO.muted && +e.target.value > 0) { AUDIO.setMuted(false); S.sound = true; save(); } paintSound(); };
   $('sVol').onchange = ()=> sfx.done();      // a preview blip when you let go
+  // a per-device dev switch, kept out of the save on purpose
+  try { $('sDbg').checked = localStorage.getItem('chud.siegeDebug') === '1'; } catch (e) {}
+  $('sDbg').onchange = e=>{ try { e.target.checked ? localStorage.setItem('chud.siegeDebug', '1') : localStorage.removeItem('chud.siegeDebug'); } catch (err) {} };
   $('sSave').onclick = ()=>{ S.name = $('sName').value.trim() || 'Player'; save(); closeModal(); render(); };
   $('sExport').onclick = ()=>{
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));

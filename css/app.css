@@ -446,7 +446,7 @@ body.in-gate{overflow:hidden}
 .empty.small{padding:10px; font-size:12px}
 
 /* ===== siege (tower defense) overlay: reuses .gate / .g-modal / .g-card / .g-banner from the gate ===== */
-.siege{background:#3f6e2b}
+.siege{background:#04060c}
 .s-hud{position:absolute; left:0; right:0; top:0; z-index:2; display:flex; justify-content:space-between; align-items:center; gap:8px;
   padding:max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
   background:linear-gradient(rgba(6,10,19,.78), rgba(6,10,19,0)); pointer-events:none}
@@ -469,7 +469,7 @@ body.in-gate{overflow:hidden}
 .s-next.ready{border-color:var(--gold); color:#fff; box-shadow:0 0 14px rgba(255,201,77,.35)}
 .s-next:disabled{opacity:.75}
 .s-next i{position:absolute; inset:0 auto 0 0; width:0; background:rgba(255,201,77,.22)} .s-next span{position:relative}
-.s-abil{position:absolute; right:max(12px, env(safe-area-inset-right)); bottom:calc(100% + 2px); display:flex; flex-direction:column-reverse; gap:8px; pointer-events:auto}
+.s-abil{display:flex; gap:8px; pointer-events:auto}
 .s-pop{position:absolute; z-index:4; display:none; width:min(300px, calc(100vw - 16px)); padding:8px; border-radius:14px; background:rgba(12,19,34,.96); border:1px solid var(--line2);
   box-shadow:0 8px 30px rgba(0,0,0,.55)}
 .s-pop.on{display:grid; gap:6px; animation:fade .15s}
@@ -497,7 +497,7 @@ body.in-gate{overflow:hidden}
 /* siege tab */
 .smaps{display:grid; gap:8px; margin:10px 0 6px}
 .smap{display:grid; grid-template-columns:auto 1fr auto; gap:12px; align-items:center; padding:10px; border-radius:12px; background:var(--panel2); border:1px solid var(--line2)}
-.smap-art{width:56px; height:56px; border-radius:12px; display:grid; place-items:center; font-size:30px; background:radial-gradient(circle at 50% 70%, #4f8a34, #1d3a14)}
+.smap-art{width:88px; height:50px; border-radius:10px; background:#04060c center/cover no-repeat; border:1px solid var(--line2)}
 .smap-b{display:grid; gap:2px; min-width:0} .smap-b b{font-size:15px} .smap-b small{font-size:11px; color:var(--muted)}
 .smap .btn.big{font-size:15px; padding:10px 18px}
 .s-stars.sm{justify-content:flex-start; font-size:18px; gap:2px; margin:0}
@@ -517,3 +517,23 @@ body.in-gate{overflow:hidden}
 .s-note{font-size:12px; color:#ffe08a; padding:0 4px}
 .s-acts button:disabled{opacity:.6}
 .s-ab{width:54px; height:54px} .s-ab span{font-size:23px}
+/* siege: HUD as side rails (wide screens such as phones in landscape; siege.js layout() picks bars or rails) */
+.siege.rails .s-hud{right:auto; bottom:0; flex-direction:column; align-items:stretch; justify-content:flex-start; gap:8px;
+  padding:max(8px, env(safe-area-inset-top)) 6px 8px max(6px, env(safe-area-inset-left)); background:linear-gradient(90deg, rgba(6,10,19,.85), rgba(6,10,19,0))}
+.siege.rails .s-chips{flex-direction:column; flex-wrap:nowrap; gap:5px}
+.siege.rails .s-chip{font-size:15px; padding:5px 8px}
+.siege.rails .s-btn{min-width:38px; height:36px}
+.siege.rails .s-bar{left:auto; top:0; flex-direction:column; align-items:center; justify-content:flex-end; gap:8px;
+  padding:max(8px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) 6px; background:linear-gradient(270deg, rgba(6,10,19,.85), rgba(6,10,19,0))}
+.siege.rails .s-abil{flex-direction:column; align-items:center}
+.siege.rails .s-ab{width:46px; height:46px} .siege.rails .s-ab span{font-size:20px} .siege.rails .g-ab em{display:none}
+.siege.rails .s-next{width:92px; height:auto; min-height:44px; padding:6px; font-size:13px; letter-spacing:0; line-height:1.15; white-space:normal}
+.siege.rails .s-boss{top:max(6px, env(safe-area-inset-top)); max-width:300px}
+.siege.rails .s-toast{top:calc(max(6px, env(safe-area-inset-top)) + 34px)}
+.siege.rails .s-panel{bottom:max(8px, env(safe-area-inset-bottom)); max-height:calc(100% - 16px)}
+/* siege: held in portrait on a phone */
+.s-rotate{display:none; position:absolute; inset:0; z-index:50; background:#04060c; flex-direction:column; align-items:center; justify-content:center; gap:10px; text-align:center; color:#9fe8ff; padding:24px}
+.s-rotate svg{width:88px; height:88px; animation:srot 2.4s ease-in-out infinite}
+.s-rotate b{font-family:Rajdhani,system-ui,sans-serif; font-size:24px; letter-spacing:.06em; color:#fff} .s-rotate span{color:var(--muted); font-size:14px}
+@keyframes srot{0%,20%{transform:rotate(0)} 50%,80%{transform:rotate(-90deg)} 100%{transform:rotate(0)}}
+@media (orientation:portrait) and (pointer:coarse) and (max-width:900px){ .s-rotate{display:flex} }

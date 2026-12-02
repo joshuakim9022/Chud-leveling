@@ -1,6 +1,6 @@
 // CHUD Leveling service worker: makes the app work offline.
 // Bump VERSION whenever you change any app file so installed copies pick up the update.
-const VERSION = 'chud-v4';
+const VERSION = 'chud-v5';
 const APP_FILES = [
   './',
   './index.html',
@@ -25,6 +25,7 @@ const APP_FILES = [
   './assets/hero-forest.png', './assets/hero-frost.png', './assets/hero-shadow.png', './assets/hero-gold.png',
   './assets/atlas/hero.png', './assets/atlas/hero.json',
   './assets/atlas/tower1.png', './assets/atlas/tower1.json', './assets/atlas/tower2.png', './assets/atlas/tower2.json',
+  './assets/siege-map.webp',
 ];
 
 self.addEventListener('install', e => {

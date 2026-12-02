@@ -1,9 +1,10 @@
 /* CHUD Leveling: Siege (tower defense) configuration. Everything that defines content lives here, so new
    towers, enemies, waves and maps are added by editing these tables. js/siege.js is the engine.
 
-   COORDINATES. Maps are isometric. Ground positions are given in tile coordinates (u, v); a tile is
-   TILE.w x TILE.h pixels on screen and (u, v) is drawn at x = (u - v) * w/2, y = (u + v) * h/2.
-   +u runs down-right on screen, +v runs down-left. (0, 0) is the centre of the playfield.
+   COORDINATES. A map is one illustrated background image. Every position in a map (path waypoints, build pads,
+   portal, base) is normalized: [x, y] as a share (0-1) of the image's width and height, so it stays on the art
+   at any size. The engine's world is the image in its own pixels (world x = nx * size.w), so speeds, ranges
+   and radii below are in image pixels. The ground is drawn at an isometric tilt: ranges are ellipses (isoY).
 
    UPGRADE MODS. Each upgrade tier has `mods`, merged into the tower's stats in order:
      keys ending in Mul multiply (damageMul: 1.4 = +40%), other numbers add (crit: .2 = +20 points),
@@ -17,8 +18,6 @@
      aura {rateMul, radius} (speeds up other towers), healHero {pct, radius},
      ability {id, every, ...} (tier-5 powers: deathMark, shadowArmy, frostVeil, swordWave, wall, radiantBurst).
    Path rules (Bloons-style): one path can reach tier 5, a second path up to tier 2, the third locks. */
-
-const SIEGE_TILE = {w:64, h:32};
 
 const SIEGE_RULES = {
   lives: 20,
@@ -44,28 +43,44 @@ const SIEGE_ENEMIES = {
   fast:    {name:'Skitter',    art:'skitter',  hp:30,   speed:60, armor:0,   bounty:7,   leak:1,  dps:4,  size:10},
   tank:    {name:'Brute',      art:'brute',    hp:280,  speed:20, armor:0,   bounty:28,  leak:2,  dps:16, size:17},
   armored: {name:'Ironback',   art:'ironback', hp:130,  speed:27, armor:.65, bounty:20,  leak:2,  dps:9,  size:14},
-  swarm:   {name:'Mite',       art:'mite',     hp:10,   speed:46, armor:0,   bounty:3,   leak:1,  dps:2,  size:8, spread:12},
-  boss:    {name:'Gate Tyrant',art:'tyrant',   hp:1800, speed:13, armor:.25, bounty:350, leak:10, dps:70, size:28, boss:true,
+  swarm:   {name:'Mite',       art:'mite',     hp:10,   speed:46, armor:0,   bounty:3,   leak:1,  dps:2,  size:8, spread:20},
+  boss:    {name:'Gate Tyrant',art:'tyrant',   hp:1600, speed:13, armor:.25, bounty:350, leak:20, dps:70, size:28, boss:true,   // leak 20: it must be killed
             stomp:{every:8, radius:80, stun:1.6}},   // stuns blockers and the hero nearby
 };
 
-/* maps. path: waypoints in tile coords, joined by straight legs along u or v. spots: build spots.
-   view: the playfield in pixels (centred on 0,0), fitted to the screen. waves: what the map sends. */
+/* maps. All positions are normalized [x, y] (0-1 of the image), see COORDINATES above.
+   image/size: the background and its pixel size (also the world size). path: the road's centreline from spawn to
+   exit; the engine smooths it into a curve (Catmull-Rom) through every point, so put points on the dashed
+   centre line, closer together in tight bends. spots: centres of the build pads (only these can hold towers).
+   portal: where the spawn glow pulses. base: the shield (flashes on a leak, shows lives). safe: the box [x0, y0,
+   x1, y1] holding the path, pads and towers; the HUD is kept off it. spread: how far (px) enemies wander off
+   the centre line. Check alignment with the debug overlay (Settings > Siege debug overlay). */
 const SIEGE_MAPS = {
-  vale: {
-    name: 'Greenvale Crossing',
-    view: {w:448, h:800},
+  neon: {
+    name: 'Neon Breach',
+    image: 'assets/siege-map.webp', size: {w:1376, h:768},
     startGold: 300,
-    path: [[-16,-12], [-8,-12], [-8,-4], [0,-4], [0,4], [8,4], [8,12], [16,12]],
-    spots: [[-9,-11], [-7,-5], [-1,-3], [1,3], [7,5], [9,11], [-9,-8], [-4,-5], [-1,0], [4,3]],
-    theme: {grass:'#5b9a3c', grass2:'#4f8a34', dirt:'#c79a5b', dirt2:'#a87c45', water:null},
-    seed: 7,
+    spread: 14,
+    path: [[0.1715,0.2214],[0.2049,0.2604],[0.2391,0.2878],[0.2813,0.3281],[0.3176,0.3802],[0.3176,0.444],[0.2834,0.5052],
+      [0.242,0.5508],[0.2071,0.5898],[0.1759,0.6315],[0.1621,0.694],[0.1781,0.7513],[0.2173,0.7917],[0.2667,0.8073],[0.3147,0.793],
+      [0.3597,0.7539],[0.4004,0.7018],[0.4259,0.6536],[0.4477,0.599],[0.4688,0.5417],[0.4906,0.4831],[0.5109,0.4271],[0.5334,0.3711],
+      [0.5705,0.3164],[0.6265,0.2786],[0.6853,0.2734],[0.7464,0.2943],[0.7863,0.3359],[0.8089,0.3984],[0.806,0.4609],[0.7791,0.5208],
+      [0.7456,0.5599],[0.7086,0.6016],[0.6846,0.6523],[0.6977,0.7188],[0.7326,0.7539],[0.7783,0.7969],[0.8285,0.8333],[0.8685,0.849]],
+    spots: [[0.3285,0.2344],[0.5203,0.2428],[0.248,0.4082],[0.1712,0.4993],[0.1044,0.5905],[0.268,0.666],[0.0861,0.7214],[0.1384,0.8405],
+      [0.2326,0.8926],[0.3227,0.8893],[0.3989,0.832],[0.6028,0.1855],[0.7361,0.1764],[0.6071,0.3945],[0.6642,0.3555],[0.7236,0.3763],
+      [0.6099,0.6289],[0.8693,0.5137]],
+    portal: [0.1665,0.146],
+    base: [0.914,0.668],
+    safe: [0.064,0.104,0.891,0.926],
     waves: [
       /* groups: [enemy, count, gap seconds, start delay seconds]. hp multiplies enemy hp. wait: countdown before
          the next wave once this one has finished spawning. bonus: gold when the wave is fully cleared.
-         Balance (bot runs, Dec 2026): base towers everywhere with no upgrades hold to wave 14 and lose to the boss
-         wave; a spread-out build with mid upgrades wins with ~8 lives; a focused damage build (Blade/Assassin T3+)
-         kills the boss with all 20. The bot never used hero abilities, so players have some extra headroom. */
+         Balance (bot runs on Neon Breach, Dec 2026; 18 pads, ranges 135/118, boss hp 1600 and leak 20 so it must die):
+         base towers on all 18 pads with no upgrades clear waves 1-14 without a leak and lose to the boss (it reaches
+         the base with ~25% hp); 10 base towers fall on wave 14; filling the pads and then upgrading Radiant to T4 on
+         three Sword Knights and Assassin to T3 on three Shadow Blades kills the boss with all 20 lives. Spreading
+         gold over many T1-T2 upgrades fell just short (boss at 8-18% hp). Range is the touchiest number: 120/105
+         lost on wave 9. The bot never used the hero's abilities, so players have some extra headroom. */
       {hp:1.00, bonus:30, wait:14, groups:[['basic',8,1.5,0]]},
       {hp:1.05, bonus:36, wait:14, groups:[['basic',10,1.2,0], ['fast',4,1.0,6]]},
       {hp:1.10, bonus:42, wait:14, groups:[['fast',12,0.8,0], ['basic',6,1.4,4]]},
@@ -92,7 +107,7 @@ const SIEGE_TOWERS = {
     blurb: 'Fast dual-blade strikes. Shadow damage ignores armor.',
     atlas: 'tower1', scale: 0.44,
     anims: {idle:['t1_r1c1','t1_r1c2','t1_r1c3'], attack:[['t1_r2c1','t1_r2c2','t1_r2c3'], ['t1_r3c1','t1_r3c2','t1_r3c3']]},
-    base: {damage:11, type:'shadow', rate:0.45, range:96, crit:0, critMul:2},
+    base: {damage:11, type:'shadow', rate:0.45, range:135, crit:0, critMul:2},
     fx: {slash:0x9d6bff, hit:0xc9a9ff},
     paths: [
       {name:'Assassin', color:'#ff5c7a', tiers:[
@@ -123,7 +138,7 @@ const SIEGE_TOWERS = {
     blurb: 'Heavy close-range sword hits. Physical damage.',
     atlas: 'tower2', scale: 0.44,
     anims: {idle:['t2_r1c4','t2_r1c5','t2_r1c6'], attack:[['t2_r2c4','t2_r2c5','t2_r2c6'], ['t2_r3c4','t2_r3c5','t2_r3c6']]},
-    base: {damage:34, type:'physical', rate:1.1, range:82, crit:0, critMul:2},
+    base: {damage:34, type:'physical', rate:1.1, range:118, crit:0, critMul:2},
     fx: {slash:0xfff0b0, hit:0xffffff},
     paths: [
       {name:'Blade', color:'#ff9f43', tiers:[
@@ -142,8 +157,8 @@ const SIEGE_TOWERS = {
       ]},
       {name:'Radiant', color:'#ffe08a', tiers:[
         {name:'Holy Strike',  cost:120,  desc:'Hits splash 40% holy damage around the target.',    mods:{splash:{pct:.4, radius:42}}},
-        {name:'Battle Hymn',  cost:220,  desc:'Towers nearby attack 20% faster.',                  mods:{aura:{rateMul:.8333, radius:120}}},
-        {name:'Mending Light',cost:360,  desc:'Heals your hero in range (4% HP per second).',      mods:{healHero:{pct:.04, radius:130}}},
+        {name:'Battle Hymn',  cost:220,  desc:'Towers nearby attack 20% faster.',                  mods:{aura:{rateMul:.8333, radius:180}}},
+        {name:'Mending Light',cost:360,  desc:'Heals your hero in range (4% HP per second).',      mods:{healHero:{pct:.04, radius:190}}},
         {name:'Smite',        cost:540,  desc:'Double damage against bosses.',                     mods:{bossMul:2, type:'holy'}},
         {name:'Radiant Burst',cost:1700, desc:'Every 20s: a burst of light hits every enemy on the map for 180.', mods:{ability:{id:'radiantBurst', every:20, dmg:180}}},
       ]},
