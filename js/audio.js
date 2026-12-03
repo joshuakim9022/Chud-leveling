@@ -63,6 +63,16 @@ const AUDIO = (() => {
     tFreeze: {parts:[{w:'sine',f:2400,f2:900,d:.4,v:.18,vib:[22,.05]},{w:'noise',f:9000,f2:4000,d:.35,v:.1,lp:.7}], max:1},
     tBurst:  {parts:[{w:'sine',f:300,f2:1200,d:.35,v:.24},{t:.05,w:'tri',f:1568,f2:2093,d:.45,v:.18,tail:1.5},{w:'noise',f:3000,f2:600,d:.4,v:.14,lp:.3}], max:1, pri:1},
     tWaveSw: {parts:[{w:'noise',f:2400,f2:300,d:.6,v:.3,lp:.25,tail:1.2},{w:'saw',f:140,f2:60,d:.5,v:.18,lp:.3}], max:1, pri:1},
+    // tower upgrades (Shadow Blades / Sword Knight paths)
+    tArise:  {parts:[{w:'sine',f:110,f2:330,d:.42,v:.2,vib:[9,.04]},{w:'noise',f:600,f2:2600,d:.36,v:.1,lp:.25},{t:.12,w:'tri',f:440,f2:660,d:.3,v:.08,vib:[14,.03]}], vary:.08, gap:140, max:2},
+    tShadeDie:{parts:[{w:'noise',f:2200,f2:300,d:.32,v:.1,lp:.3,tail:1.4},{w:'sine',f:420,f2:140,d:.3,v:.07}], vary:.1, gap:120, max:2},
+    tPull:   {parts:[{w:'sine',f:900,f2:180,d:.22,v:.16},{w:'sq',f:300,f2:120,d:.18,v:.06,duty:.3},{w:'noise',f:1500,f2:400,d:.16,v:.06,lp:.4}], vary:.08, gap:110, max:2},
+    tSlam:   {parts:[{w:'sine',f:140,f2:45,d:.3,v:.32},{w:'noise',f:900,f2:150,d:.24,v:.16,lp:.25},{t:.02,w:'sq',f:220,f2:110,d:.1,v:.06,duty:.5}], vary:.06, gap:160, max:2},
+    tCrush:  {parts:[{w:'sine',f:120,f2:32,d:.7,v:.5,tail:1.3},{w:'noise',f:1800,f2:90,d:.6,v:.28,lp:.22,tail:1.3},{t:.05,w:'saw',f:240,f2:60,d:.45,v:.12,lp:.3},{t:.1,w:'sine',f:1200,f2:300,d:.3,v:.06,vib:[20,.04]}], max:1, pri:1},
+    tBlitz:  {parts:[{w:'noise',f:8000,f2:3000,d:.06,v:.14,lp:.7},{w:'sq',f:1800,f2:2600,d:.05,v:.06,duty:.25}], vary:.12, gap:70, max:3},
+    tMarshal:{parts:[{w:'saw',f:110,d:.8,v:.14,lp:.2,vib:[5,.01],tail:1.4},{w:'saw',f:165,d:.8,v:.1,lp:.2,vib:[5,.01],tail:1.4},{w:'saw',f:220,f2:233,d:.8,v:.08,lp:.22,tail:1.4},{t:.1,w:'noise',f:500,f2:2400,d:.5,v:.08,lp:.2}], max:1, pri:1},
+    tAegis:  {parts:[{w:'tri',f:784,d:.4,v:.16,tail:1.5},{t:.05,w:'tri',f:1175,d:.45,v:.14,tail:1.5},{t:.1,w:'sine',f:1568,f2:1760,d:.5,v:.1,vib:[8,.02],tail:1.6},{w:'noise',f:5000,d:.2,v:.05,lp:.6}], max:1, pri:1},
+    tRadiance:{parts:[{w:'sine',f:400,f2:1600,d:.25,v:.2},{t:.08,w:'tri',f:1047,d:.6,v:.16,tail:1.6},{t:.08,w:'tri',f:1319,d:.6,v:.13,tail:1.6},{t:.08,w:'tri',f:1568,d:.6,v:.11,tail:1.6},{w:'noise',f:9000,f2:5000,d:.5,v:.06,lp:.8}], max:1, pri:1},
     tSoldier:{parts:[{w:'noise',f:1200,f2:300,d:.16,v:.18,lp:.3},{w:'sine',f:300,f2:120,d:.16,v:.14}], vary:.1, gap:120, max:2},
   };
 

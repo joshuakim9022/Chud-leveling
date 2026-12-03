@@ -19,6 +19,8 @@
       -Prefix hero -Scale 0.42 -Out assets\atlas\hero
     # only some columns of a shared sheet (the towers sheet holds two characters side by side):
     ... -In art-src\towers-sheet.jpg -Cols 6 -Rows 3 -ColFrom 0 -ColTo 2 -Prefix t1 -Out assets\atlas\tower1
+    # gray backdrop with glows/smoke (the shadow soldiers): -Gray '79,79,79' keeps glows semi-transparent
+    ... -In art-src\shadows-sheet.jpg -Cols 4 -Rows 2 -Gray '79,79,79' -Key 7 -Soft 38 -MinBlob 6 -Prefix sh -Scale 0.36 -Out assets\atlas\shadows
   Writes <Out>.png, <Out>.json and <Out>-preview.png (frames on a checkerboard with the foot point marked).
   Frame names are <Prefix>_r<row>c<col>, 1-based, in sheet coordinates (r1c1 = top-left of the sheet).
 #>
@@ -26,7 +28,8 @@ param(
   [Parameter(Mandatory)][string]$In,
   [int]$Cols = 6, [int]$Rows = 3, [int]$ColFrom = 0, [int]$ColTo = -1,
   [string]$Prefix = 'f', [double]$Scale = 0.5, [Parameter(Mandatory)][string]$Out,
-  [int]$Key = 12, [int]$Soft = 45, [int]$MinBlob = 60, [int]$AtlasWidth = 1024
+  [int]$Key = 12, [int]$Soft = 45, [int]$MinBlob = 60, [int]$AtlasWidth = 1024,
+  [string]$Gray = ''     # 'r,g,b' of a flat gray backdrop: use the glow-preserving gray key instead of the green screen
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -59,6 +62,60 @@ public static class Sheet {
     const int E=4; var er=new bool[n];
     for(int y=E;y<h-E;y++) for(int x=E;x<w-E;x++){ bool ok=true; for(int d=-E;d<=E&&ok;d++){ if(!shadow[(y+d)*w+x]||!shadow[y*w+x+d]) ok=false; } er[y*w+x]=ok; }
     shadow=er;
+    return o;
+  }
+
+  // 1+2 for a flat GRAY backdrop (glow/smoke art): alpha from the colour distance to the backdrop, then the
+  // backdrop is un-mixed out of the colour (f = bg + (c - bg)/alpha), so glows, smoke and particles stay as
+  // semi-transparent pixels in their own colour, with no gray fringe. Ground shadows (darker, colourless
+  // patches) are found for the foot anchor and removed.
+  public static int[] KeyGray(int[] a,int w,int h,int bgr,int bgg,int bgb,int key,int soft,int minBlob,out bool[] shadow){
+    int n=a.Length; var o=new int[n]; var sh=new bool[n];
+    for(int i=0;i<n;i++){ int c=a[i],r=R(c),g=G(c),b=B(c);
+      int dr=r-bgr,dg=g-bgg,db=b-bgb, mx=Math.Max(r,Math.Max(g,b)), mn=Math.Min(r,Math.Min(g,b)), chroma=mx-mn;
+      double lum=(r+g+b)/3.0, dl=lum-(bgr+bgg+bgb)/3.0;
+      // colourless and a bit darker than the backdrop: ground shadow candidate
+      if(chroma<=7 && dl<-5 && dl>-42) sh[i]=true;
+      double dist=Math.Max(Math.Abs(dr),Math.Max(Math.Abs(dg),Math.Abs(db)));
+      // colour difference counts more than brightness: a faint purple tint is real glow, a faint gray shift is JPEG noise
+      double sat=Math.Max(0,chroma-4)*1.6; if(sat>dist) dist=sat;
+      double al=(dist-key)/(double)soft; if(al>1) al=1; if(al<=0){ o[i]=0; continue; }
+      al=al*al*(3-2*al);                                       // smoothstep: soft edges, solid body
+      int fr=(int)Math.Round(bgr+dr/al), fg=(int)Math.Round(bgg+dg/al), fb=(int)Math.Round(bgb+db/al);
+      fr=Math.Max(0,Math.Min(255,fr)); fg=Math.Max(0,Math.Min(255,fg)); fb=Math.Max(0,Math.Min(255,fb));
+      o[i]=((int)Math.Round(al*255)<<24)|(fr<<16)|(fg<<8)|fb; }
+    // erode the shadow mask (outline anti-aliasing must not count), then clear the colourless dark pixels around it
+    const int E=4; var er=new bool[n];
+    for(int y=E;y<h-E;y++) for(int x=E;x<w-E;x++){ bool ok=true; for(int d=-E;d<=E&&ok;d++){ if(!sh[(y+d)*w+x]||!sh[y*w+x+d]) ok=false; } er[y*w+x]=ok; }
+    const int D=7; var zone=new bool[n];
+    for(int y=0;y<h;y++) for(int x=0;x<w;x++){ if(!er[y*w+x]) continue; for(int dy=-D;dy<=D;dy++) for(int dx=-D;dx<=D;dx++){ int X=x+dx,Y=y+dy; if(X>=0&&Y>=0&&X<w&&Y<h) zone[Y*w+X]=true; } }
+    for(int i=0;i<n;i++) if(zone[i] && sh[i]) o[i]=0;
+    // body holes: armour shades close to the backdrop gray came out see-through. Close small gaps in the solid
+    // body (radius 3) and fill enclosed holes up to maxHole pixels with the original, fully opaque colour.
+    var solid=new bool[n]; for(int i=0;i<n;i++) solid[i]=((o[i]>>24)&255)>=140;
+    var cl=Morph(Morph(solid,w,h,3,true),w,h,3,false);
+    var seen=new bool[n]; var fq=new Queue<int>(); var hole=new List<int>(); const int maxHole=900;
+    for(int s=0;s<n;s++){ if(seen[s]||cl[s]) continue; hole.Clear(); bool edge=false; seen[s]=true; fq.Enqueue(s);
+      while(fq.Count>0){ int i=fq.Dequeue(); hole.Add(i); int x=i%w,y=i/w; if(x==0||y==0||x==w-1||y==h-1) edge=true;
+        foreach(int k in new[]{ x>0?i-1:-1, x<w-1?i+1:-1, y>0?i-w:-1, y<h-1?i+w:-1 }){ if(k<0||seen[k]||cl[k]) continue; seen[k]=true; fq.Enqueue(k);} }
+      if(!edge && hole.Count<=maxHole) foreach(int i in hole) cl[i]=true; }
+    for(int i=0;i<n;i++) if(cl[i] && !solid[i] && !zone[i]){ int al=(o[i]>>24)&255; if(al<200) o[i]=(255<<24)|(a[i]&0xFFFFFF); }
+    // islands: only drop true specks (glow particles are small but real)
+    var lab=new int[n]; var q=new Queue<int>(); var comp=new List<int>();
+    for(int s=0;s<n;s++){ if(lab[s]!=0 || ((o[s]>>24)&255)<12) continue; comp.Clear(); lab[s]=1; q.Enqueue(s); int peak=0;
+      while(q.Count>0){ int i=q.Dequeue(); comp.Add(i); peak=Math.Max(peak,(o[i]>>24)&255); int x=i%w,y=i/w;
+        for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){ int X=x+dx,Y=y+dy; if(X<0||Y<0||X>=w||Y>=h) continue; int k=Y*w+X; if(lab[k]!=0||((o[k]>>24)&255)<12) continue; lab[k]=1; q.Enqueue(k);} }
+      if(comp.Count<minBlob && peak<160) foreach(int i in comp) o[i]=0; }
+    for(int i=0;i<n;i++) if(((o[i]>>24)&255)<12) o[i]=0;
+    shadow=er;
+    return o;
+  }
+
+  // square dilate (grow=true) or erode, separable
+  static bool[] Morph(bool[] m,int w,int h,int r,bool grow){
+    var t=new bool[m.Length]; var o=new bool[m.Length];
+    for(int y=0;y<h;y++) for(int x=0;x<w;x++){ bool v=!grow; for(int d=-r;d<=r;d++){ int X=x+d; bool p=X>=0&&X<w&&m[y*w+X]; if(grow?p:!p){ v=grow; break; } } t[y*w+x]=v; }
+    for(int y=0;y<h;y++) for(int x=0;x<w;x++){ bool v=!grow; for(int d=-r;d<=r;d++){ int Y=y+d; bool p=Y>=0&&Y<h&&t[Y*w+x]; if(grow?p:!p){ v=grow; break; } } o[y*w+x]=v; }
     return o;
   }
 
@@ -98,7 +155,10 @@ $src = [System.Drawing.Bitmap]::FromFile((Resolve-Path $In))
 $w = $src.Width; $h = $src.Height
 $px = [Sheet]::Read($src); $src.Dispose()
 $shadow = $null
-$keyed = [Sheet]::Key($px, $w, $h, $Key, $Soft, $MinBlob, [ref]$shadow)
+if ($Gray) {
+  $bg = $Gray.Split(',') | ForEach-Object { [int]$_ }
+  $keyed = [Sheet]::KeyGray($px, $w, $h, $bg[0], $bg[1], $bg[2], $Key, $Soft, $MinBlob, [ref]$shadow)
+} else { $keyed = [Sheet]::Key($px, $w, $h, $Key, $Soft, $MinBlob, [ref]$shadow) }
 $cells = [Sheet]::Cells($keyed, $w, $h, $Cols, $Rows)
 if ($ColTo -lt 0) { $ColTo = $Cols - 1 }
 $cw = $w / $Cols; $ch = $h / $Rows
