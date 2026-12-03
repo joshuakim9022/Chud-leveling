@@ -898,8 +898,21 @@ const SIEGE = (() => {
     // regen: full rate out of combat, a trickle while fighting; Radiant towers heal in range
     h.hp = Math.min(h.maxHp, h.hp + h.st.regen*(R.t - h.lastHit > 3 ? 1 : .3)*dt);
     for (const t of R.towers) if (t.stats.healHero && inRange(t.x, t.y, t.stats.healHero.radius, h.x, h.y)) h.hp = Math.min(h.maxHp, h.hp + h.maxHp*t.stats.healHero.pct*dt);
-    if (R.t < h.stunUntil) return;
+    if (R.t < h.stunUntil) { h.kbMoving = false; return; }
     const sp = h.st.speed*(R.t < h.sprintUntil ? 2.6 : 1);
+    // WASD / arrow keys: 8-direction, diagonals normalised. Keys take over from a tapped destination, and wherever the
+    // hero stops becomes its new post (like a tap), kept inside the playable box.
+    const kx = (R.keys.r ? 1 : 0) - (R.keys.l ? 1 : 0), ky = (R.keys.d ? 1 : 0) - (R.keys.u ? 1 : 0);
+    h.kbMoving = !!(kx || ky);
+    if (h.kbMoving) {
+      const m = Math.hypot(kx, ky), S = MAP.safe;
+      if (h.engaged.size) { for (const e of h.engaged) e.blockedBy = null; h.engaged.clear(); }   // walking away lets go
+      h.tx = null; h.ty = null;
+      h.x = clamp(h.x + kx/m*sp*dt, S.x0, S.x1); h.y = clamp(h.y + ky/m*sp*dt, S.y0 + 20, S.y1);
+      h.px = h.x; h.py = h.y;
+      if (kx && R.t >= h.atkUntil) h.img.setFlipX(kx < 0);
+      return;
+    }
     // moving to a tapped spot
     if (h.tx != null) {
       const d = Math.hypot(h.tx - h.x, h.ty - h.y);
@@ -934,7 +947,7 @@ const SIEGE = (() => {
     const h = R.hero; if (!h) return;
     if (h.dead) { R.heroTimer.setVisible(true).setPosition(h.px, h.py - 20).setText('⟳ ' + Math.ceil(h.respawnAt - R.t)); return; }
     R.heroTimer.setVisible(false);
-    const moving = h.tx != null || (R.t >= h.atkUntil && Math.hypot(h.px - h.x, h.py - h.y) > 4 && !h.engaged.size);
+    const moving = h.kbMoving || h.tx != null || (R.t >= h.atkUntil && Math.hypot(h.px - h.x, h.py - h.y) > 4 && !h.engaged.size);
     if (R.t >= h.atkUntil) { const want = HEROART.anim(h.key, moving ? 'run' : 'idle'); if (!h.img.anims.currentAnim || h.img.anims.currentAnim.key !== want) h.img.play(want); }
     h.img.setPosition(h.x, h.y).setDepth(h.y).setAlpha(R.t < h.invulnUntil && Math.floor(R.t*10) % 2 ? .55 : 1);
     if (R.t < h.stunUntil) h.img.setTint(0xaaaaaa); else h.img.clearTint();

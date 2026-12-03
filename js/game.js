@@ -117,7 +117,7 @@ const GATE = (() => {
     zone.addEventListener('pointermove', e => { if (e.pointerId === joy.id) moveJoy(e); });
     const up = e => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; el.gJoy.classList.remove('on'); el.gJoy.firstElementChild.style.transform = ''; };
     zone.addEventListener('pointerup', up); zone.addEventListener('pointercancel', up);
-    window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey);
+    window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('blur', onBlur);
     document.addEventListener('visibilitychange', onVis);
   }
   function moveJoy(e){
@@ -126,8 +126,10 @@ const GATE = (() => {
     joy.x = dx/m; joy.y = dy/m;
     el.gJoy.firstElementChild.style.transform = `translate(${dx}px,${dy}px)`;
   }
+  function onBlur(){ keys = {}; }                       // a key released while the window was unfocused would stay "held"
   function onKey(e){
-    const down = e.type === 'keydown', k = e.key.toLowerCase();
+    const t = e.target, down = e.type === 'keydown', k = e.key.toLowerCase();
+    if ((t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) || e.ctrlKey || e.metaKey || e.altKey) { if (!down) keys[k] = false; return; }   // typing in a field
     if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)) { keys[k] = down; e.preventDefault(); }
     if (!down || !R || R.over) return;
     if (k === 'escape' || k === 'p') pause(!R.paused);
@@ -138,7 +140,7 @@ const GATE = (() => {
   }
   function onVis(){ if (document.hidden && R && !R.over && !R.paused) pause(true); }
   function teardown(){
-    window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey);
+    window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('blur', onBlur);
     document.removeEventListener('visibilitychange', onVis);
     if (game) { game.destroy(true); game = null; }
     sc = null; R = null; keys = {}; joy = {x:0,y:0,id:null,ox:0,oy:0};
