@@ -150,6 +150,7 @@ const SIEGE = (() => {
     R.shadowG = sc.add.graphics().setDepth(Z.shadow);
     R.barG = sc.add.graphics().setDepth(Z.bars);
     R.rangeG = sc.add.graphics().setDepth(Z.shadow + 1);
+    R.rallyG = sc.add.graphics().setDepth(Z.shadow + 3);
     R.debugG = sc.add.graphics().setDepth(Z.debug);
     R.debugTx = [];
     setDebug(debugOn());
@@ -714,23 +715,32 @@ const SIEGE = (() => {
     $$('sPause').onclick = () => pause(true);
     el.speed.onclick = () => { R.speed = R.speed === 1 ? 2 : 1; el.speed.textContent = R.speed + 'x'; el.speed.classList.toggle('on', R.speed === 2); };
     el.next.onclick = () => { if (R.wave < MAP.def.waves.length - 1 && (R.wave < 0 || R.countdown > 0)) startWave(R.wave >= 0); };
-    g.addEventListener('pointerdown', e => { if (e.target.closest('button')) e.stopPropagation(); }, true);
-    window.addEventListener('keydown', onKey);
+    /* A tap on a HUD button must not also reach Phaser's window-level listeners (it would count as a tap on the map).
+       This has to be the BUBBLE phase: a capture-phase stopPropagation here swallowed the event before it reached the
+       button itself, so the ability buttons (which listen for pointerdown) never fired. */
+    g.addEventListener('pointerdown', e => { if (e.target.closest('button')) e.stopPropagation(); });
+    window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('blur', onBlur);
     document.addEventListener('visibilitychange', onVis);
   }
+  const MOVE_KEYS = {w:'u', arrowup:'u', s:'d', arrowdown:'d', a:'l', arrowleft:'l', d:'r', arrowright:'r'};
+  function typing(e){ const t = e.target; return !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)); }
+  function onBlur(){ if (R) R.keys = {}; }
   function onKey(e){
-    if (!R || R.over) return; const k = e.key.toLowerCase();
+    if (!R || R.over || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase(), down = e.type === 'keydown';
+    if (MOVE_KEYS[k]) { R.keys[MOVE_KEYS[k]] = down; e.preventDefault(); return; }       // held keys: read every frame in updateHero
+    if (!down || e.repeat) return;
     if (k === 'escape') { if (R.sel) closeMenus(); else pause(!R.paused); }
     if (k === 'p') pause(!R.paused);
     if (R.paused) return;
     if (k === 'f') el.speed.click();
     if (k === 'n' || k === 'enter') el.next.click();
     if (k === 'g' && debugOn()) setDebug(!R.debug);      // only once the debug overlay is enabled in Settings
-    const ab = Object.keys(R.abil || {})[+k - 1]; if (ab) cast(ab);
+    const ab = R.keymap && R.keymap[k]; if (ab) { cast(ab); e.preventDefault(); }
   }
   function onVis(){ if (document.hidden && R && !R.over && !R.paused) pause(true); }
   function teardown(){
-    window.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis);
+    window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('blur', onBlur); document.removeEventListener('visibilitychange', onVis);
     if (game) { game.destroy(true); game = null; }
     sc = null; R = null; MAP = null;
     if (el.root) el.root.remove(); el = {};
@@ -914,7 +924,8 @@ const SIEGE = (() => {
         const crit = Math.random() < h.st.crit;
         slash(tgt.x, tgt.y - tgt.def.size, h.fx.slash, h.x > tgt.x);
         hurt(tgt, h.st.damage*(crit ? 2 : 1), 'physical', {crit, src:R.heroStats});
-        if (h.st.knock && !tgt.boss && !tgt.dead && !tgt.blockedBy) tgt.d = Math.max(0, tgt.d - 8);
+        // Iron Grip: each hit shoves the enemy back along the road (it was never applied before: the enemy being hit is always held by the hero, so the old !blockedBy test was always false)
+        if (h.st.knock && !tgt.boss && !tgt.dead && (!tgt.blockedBy || tgt.blockedBy === h)) tgt.d = Math.max(0, tgt.d - 8);
         fx(crit ? 'crit' : 'heroHit');
       }});
     }
@@ -928,23 +939,29 @@ const SIEGE = (() => {
     h.img.setPosition(h.x, h.y).setDepth(h.y).setAlpha(R.t < h.invulnUntil && Math.floor(R.t*10) % 2 ? .55 : 1);
     if (R.t < h.stunUntil) h.img.setTint(0xaaaaaa); else h.img.clearTint();
     g.fillEllipse(h.x, h.y, 26, 9);
+    if (R.rallyUntil > R.t) { const k = Math.min(1, (R.rallyUntil - R.t)/.6), pr = 1 + Math.sin(R.t*6)*.03;      // Rally: a gold aura showing the tower reach while it lasts
+      R.rallyG.clear().lineStyle(3, 0xffd166, .7*k).strokeEllipse(h.x, h.y, 280*pr, 280*pr*SIEGE_RULES.isoY).fillStyle(0xffd166, .07*k).fillEllipse(h.x, h.y, 280*pr, 280*pr*SIEGE_RULES.isoY); }
+    else R.rallyG.clear();
     const w = 28, y = h.y - h.img.displayHeight*.95;
     bars.fillStyle(0x000000, .75).fillRect(h.x - w/2 - 1, y - 1, w + 2, 6); bars.fillStyle(0x3ddc97).fillRect(h.x - w/2, y, w*clamp(h.hp/h.maxHp, 0, 1), 4);
   }
 
   /* hero abilities: buttons in the bottom bar (and keys 1-4) */
   function buildAbilityButtons(){
-    R.abil = {};
+    R.abil = {}; R.keymap = {};
     if (!R.hero) return;
     const u = opts.unlocks || {ability:[], passive:[], spell:[]};
-    const list = Object.entries(SIEGE_HERO.abilities).filter(([, a]) => a.has(u));
-    el.abil.innerHTML = list.map(([id, a], i) => `<button class="g-ab s-ab" data-ab="${id}" title="${a.name} (${i + 1}): ${a.desc}"><span>${a.icon}</span><i></i><em>${a.name}</em></button>`).join('');
-    el.abil.querySelectorAll('[data-ab]').forEach(b => { R.abil[b.dataset.ab] = {ready:0, total:1, btn:b}; b.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); cast(b.dataset.ab); }); });
+    const list = Object.entries(SIEGE_HERO.abilities).filter(([, a]) => a.has(u)), n = {active:0, milestone:0};
+    const key = list.map(([, a]) => SIEGE_HERO.keys[a.kind][n[a.kind]++]);          // Q, E for the actives; 1, 2, 3 for the milestone ones
+    list.forEach(([id], i) => { if (key[i]) R.keymap[key[i]] = id; });
+    el.abil.innerHTML = list.map(([id, a], i) => `<button class="g-ab s-ab" data-ab="${id}" title="${a.name}${key[i] ? ' (' + key[i].toUpperCase() + ')' : ''}: ${a.desc}"><span>${a.icon}</span><i></i><b class="cdn"></b><em>${a.name}</em>${key[i] ? `<kbd>${key[i].toUpperCase()}</kbd>` : ''}</button>`).join('');
+    el.abil.querySelectorAll('[data-ab]').forEach(b => { R.abil[b.dataset.ab] = {ready:0, total:1, btn:b, num:b.querySelector('.cdn'), shown:-1}; b.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); cast(b.dataset.ab); }); });
   }
   function cast(id){
     const a = R.abil && R.abil[id], h = R.hero; if (!a || !h || R.paused || R.over || R.t < a.ready || h.dead) return;
-    const ok = HERO_ABIL[id](h); if (ok === false) return;
+    const ok = HERO_ABIL[id](h); if (ok === false) { heroSay('No targets', '#9fb0c8'); return; }
     const cd = SIEGE_HERO.abilities[id].cd*(1 - h.st.cdr); a.ready = R.t + cd; a.total = cd;
+    a.btn.classList.remove('fired'); void a.btn.offsetWidth; a.btn.classList.add('fired');      // press flash
   }
   const HERO_ABIL = {
     shock(h){
@@ -963,8 +980,9 @@ const SIEGE = (() => {
     },
   };
   function abilityHud(){
-    for (const id in R.abil) { const a = R.abil[id], left = Math.max(0, a.ready - R.t), pct = a.total ? left/a.total : 0;
-      a.btn.style.setProperty('--cd', pct); a.btn.classList.toggle('cool', left > 0 || !R.hero || R.hero.dead); }
+    for (const id in R.abil) { const a = R.abil[id], left = Math.max(0, a.ready - R.t), pct = a.total ? left/a.total : 0, n = left > 0 ? Math.ceil(left) : 0;
+      a.btn.style.setProperty('--cd', pct); a.btn.classList.toggle('cool', left > 0 || !R.hero || R.hero.dead);
+      if (n !== a.shown) { a.shown = n; a.num.textContent = n || ''; if (!n && a.total > 1) { a.btn.classList.remove('rdy'); void a.btn.offsetWidth; a.btn.classList.add('rdy'); } } }
   }
 
   /* ---------- pause / end ---------- */
@@ -1069,7 +1087,7 @@ const SIEGE = (() => {
     const def = SIEGE_MAPS[o.map] || SIEGE_MAPS[Object.keys(SIEGE_MAPS)[0]];
     MAP = {def, ...mapGeo(def)};
     R = {t:0, speed:1, paused:false, over:false, lives:SIEGE_RULES.lives, gold:def.startGold, wave:-1, countdown:0, queue:[], waveLeft:{}, waveSpawned:{}, wavePaid:{},
-      enemies:[], towers:[], blockers:[], effects:[], later:[], texts:[], nextId:1, sel:null, boss:null, hero:null, rallyUntil:0, stats:{kills:0, dmg:0, leaked:0}};
+      enemies:[], towers:[], blockers:[], effects:[], later:[], texts:[], nextId:1, sel:null, boss:null, hero:null, rallyUntil:0, keys:{}, keymap:{}, stats:{kills:0, dmg:0, leaked:0}};
     buildDom(); lockLandscape(true);
     try { await loadPhaser(); } catch (e) { el.modal.innerHTML = `<div class="g-card"><h3>Couldn't load the game engine</h3><p>Check your connection once so it can be saved for offline play.</p><div class="g-btns"><button class="btn" id="sDone">Back</button></div></div>`; el.modal.classList.add('on'); document.getElementById('sDone').onclick = teardown; return false; }
     game = new Phaser.Game({

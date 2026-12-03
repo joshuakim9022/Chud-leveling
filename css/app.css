@@ -748,7 +748,19 @@ body.in-gate #embers{display:none}
 .s-next:disabled{opacity:.8}
 .s-next i{position:absolute; inset:0 auto 0 0; width:0; background:linear-gradient(90deg, rgba(255,201,77,.15), rgba(255,201,77,.35))} .s-next span{position:relative}
 .s-abil{display:flex; gap:8px; pointer-events:auto}
-.s-ab{width:54px; height:54px} .s-ab span{font-size:23px}
+.s-ab{width:54px; height:54px; overflow:visible} .s-ab span{font-size:23px}
+.s-ab i{border-radius:50%}
+/* cooldown ring (fills as the ability recharges) + seconds left + key hint + flashes */
+.s-ab::after{content:''; position:absolute; inset:-2px; border-radius:50%; pointer-events:none; z-index:4;
+  background:conic-gradient(var(--accent) calc((1 - var(--cd,0))*360deg), rgba(160,190,230,.2) 0);
+  -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); mask:radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px))}
+.s-ab .cdn{position:absolute; inset:0; display:grid; place-items:center; z-index:3; font-family:var(--f-num); font-weight:700; font-size:20px; color:#fff; text-shadow:0 1px 3px #000; pointer-events:none}
+.s-ab span{opacity:1} .s-ab.cool span{opacity:.5}
+.s-ab kbd{position:absolute; top:-5px; left:-5px; z-index:5; min-width:17px; height:17px; padding:0 3px; display:none; place-items:center; border-radius:5px; font:700 11px/1 var(--f-display); color:#dff4ff; background:#06101f; border:1px solid var(--edge-soft); pointer-events:none}
+@media (hover:hover) and (pointer:fine){ .s-ab kbd{display:grid} }
+.s-ab.fired{animation:abfire .35s ease-out} .s-ab.rdy{animation:abrdy .5s ease-out}
+@keyframes abfire{0%{transform:scale(.86)} 100%{transform:none}}
+@keyframes abrdy{0%{box-shadow:0 0 0 0 color-mix(in srgb, var(--accent) 80%, transparent)} 100%{box-shadow:0 0 0 14px transparent}}
 /* build menu + tower panel */
 .s-pop,.s-panel{border-radius:var(--r); border:1px solid var(--edge);
   background:linear-gradient(90deg, transparent, var(--accent), transparent) 50% 0 / 50% 2px no-repeat, linear-gradient(180deg, rgba(13,31,58,.97), rgba(5,12,24,.97));

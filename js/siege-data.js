@@ -186,11 +186,14 @@ const SIEGE_HERO = {
       rate:     0.85,
     };
   },
-  /* active abilities (buttons). `has(u)` decides if the player has it (u = unlocked milestone grants). */
+  /* active abilities (buttons). `has(u)` decides if the player has it (u = unlocked milestone grants).
+     kind 'active' = always owned, keys Q and E in order; kind 'milestone' = earned in real life, keys 1, 2, 3 in order
+     among the ones owned. (Iron Grip, Iron Lungs, Still Mind and Socialite are passives: no button, see heroStats().) */
   abilities: {
-    shock:  {icon:'💥', name:'Shockwave',      cd:14, has:()=>true,                         desc:'Damages and stuns enemies around the hero.'},
-    rally:  {icon:'📣', name:'Rallying Cry',   cd:22, has:()=>true,                         desc:'Towers near the hero attack 40% faster for 6s.'},
-    sprint: {icon:'💨', name:'Sprint',         cd:10, has:u=>u.ability.includes('sprint'),  desc:'Run 2.6x faster for 2s, untouchable for the first second.'},
-    arcane: {icon:'🔮', name:'Arcane Barrage', cd:12, has:u=>u.spell.includes('arcane'),    desc:'Homing missiles hit enemies across the map.'},
+    shock:  {kind:'active',    icon:'💥', name:'Shockwave',      cd:14, has:()=>true,                         desc:'Damages and stuns enemies around the hero.'},
+    rally:  {kind:'active',    icon:'📣', name:'Rallying Cry',   cd:22, has:()=>true,                         desc:'Towers near the hero attack 40% faster for 6s.'},
+    sprint: {kind:'milestone', icon:'💨', name:'Sprint',         cd:10, has:u=>u.ability.includes('sprint'),  desc:'Run 2.6x faster for 2s, untouchable for the first second.'},
+    arcane: {kind:'milestone', icon:'🔮', name:'Arcane Barrage', cd:12, has:u=>u.spell.includes('arcane'),    desc:'Homing missiles hit enemies across the map.'},
   },
+  keys: {active:['q', 'e'], milestone:['1', '2', '3']},
 };
