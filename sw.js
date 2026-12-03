@@ -1,6 +1,6 @@
 // CHUD Leveling service worker: makes the app work offline.
 // Bump VERSION whenever you change any app file so installed copies pick up the update.
-const VERSION = 'chud-v6';
+const VERSION = 'chud-v7';
 const APP_FILES = [
   './',
   './index.html',

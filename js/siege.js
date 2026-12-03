@@ -136,6 +136,9 @@ const SIEGE = (() => {
   /* ---------- map: the illustrated background, pads, portal and base ---------- */
   function buildMap(){
     const G = MAP;
+    // illustrated art, not pixel art: smooth (bilinear) filtering. Displayed at the map's logical size (def.size), so a
+    // higher-resolution image of the same aspect ratio can replace the file without touching any coordinate.
+    sc.textures.get('siegeMap').setFilter(Phaser.Textures.FilterMode.LINEAR);
     sc.add.image(0, 0, 'siegeMap').setOrigin(0).setDisplaySize(G.W, G.H).setDepth(Z.ground);
     // build pads are part of the art; each gets a glow that brightens on hover / selection
     R.spots = G.spots.map((p, i) => ({i, x:p.x, y:p.y, tower:null, glowA:0,
@@ -188,17 +191,29 @@ const SIEGE = (() => {
     const W = window.innerWidth, H = window.innerHeight, a = el.hud.getBoundingClientRect(), b = el.bar.getBoundingClientRect();
     return mode === 'rails' ? {l:a.right + 4, r:W - b.left + 4, t:0, b:0} : {l:0, r:0, t:a.bottom + 2, b:H - b.top + 2};
   }
+  /* Hi-DPI: the canvas has dpr x as many pixels as its CSS box (Phaser's RESIZE mode is always 1 canvas px per CSS px,
+     which the browser then stretched on any screen with a pixel ratio above 1: that was the blur). So the game size is
+     in canvas pixels, `zoom: 1/dpr` shrinks the canvas back to its CSS box, and all layout maths below is done in CSS
+     pixels, with the camera zoom multiplied by dpr. */
+  let dpr = 1;
+  function pickDpr(cw, ch){ return Math.max(1, Math.min(window.devicePixelRatio || 1, 3, Math.sqrt(8.5e6/Math.max(1, cw*ch)))); }   // capped at ~4K worth of pixels
+  function boxSize(){ const b = el.canvas; return {w:Math.max(1, b.clientWidth), h:Math.max(1, b.clientHeight)}; }
+  function onWinResize(){
+    if (!game || !sc || !el.canvas) return;
+    const {w, h} = boxSize(); dpr = pickDpr(w, h);
+    game.scale.resize(Math.round(w*dpr), Math.round(h*dpr)); game.scale.setZoom(1/dpr); layout();
+  }
   function layout(){
     if (!sc || !el.root) return;
-    const cam = sc.cameras.main, W = sc.scale.width, H = sc.scale.height;
+    const cam = sc.cameras.main, W = sc.scale.width/dpr, H = sc.scale.height/dpr;
     const bars = fitFor(W, H, hudInsets('bars')), rails = fitFor(W, H, hudInsets('rails'));
     const f = rails.z > bars.z*1.04 ? rails : bars;
     el.root.classList.toggle('rails', f === rails);
-    cam.setZoom(f.z);
+    cam.setZoom(f.z*dpr);
     cam.centerOn((W/2 - f.ox)/f.z, (H/2 - f.oy)/f.z);
     R.fit = f;
   }
-  const toScreen = (x, y) => { const c = sc.cameras.main, wv = c.worldView; return {x:(x - wv.x)*c.zoom, y:(y - wv.y)*c.zoom}; };
+  const toScreen = (x, y) => { const c = sc.cameras.main, wv = c.worldView; return {x:(x - wv.x)*c.zoom/dpr, y:(y - wv.y)*c.zoom/dpr}; };
 
   /* ---------- enemies ---------- */
   function spawnEnemy(type, hpMul, wave){
@@ -711,7 +726,7 @@ const SIEGE = (() => {
     document.body.appendChild(g); document.body.classList.add('in-gate');
     const $$ = id => document.getElementById(id);
     el = {root:g, hud:$$('sHud'), bar:$$('sBar'), lives:$$('sLives'), gold:$$('sGold'), wave:$$('sWave'), speed:$$('sSpeed'), next:$$('sNext'), nextT:$$('sNextT'), nextFill:$$('sNextFill'),
-      pop:$$('sPop'), panel:$$('sPanel'), toast:$$('sToast'), banner:$$('sBanner'), modal:$$('sModal'), boss:$$('sBoss'), bossHp:$$('sBossHp'), bossName:$$('sBossName'), abil:$$('sAbil')};
+      canvas:$$('sCanvas'), pop:$$('sPop'), panel:$$('sPanel'), toast:$$('sToast'), banner:$$('sBanner'), modal:$$('sModal'), boss:$$('sBoss'), bossHp:$$('sBossHp'), bossName:$$('sBossName'), abil:$$('sAbil')};
     $$('sPause').onclick = () => pause(true);
     el.speed.onclick = () => { R.speed = R.speed === 1 ? 2 : 1; el.speed.textContent = R.speed + 'x'; el.speed.classList.toggle('on', R.speed === 2); };
     el.next.onclick = () => { if (R.wave < MAP.def.waves.length - 1 && (R.wave < 0 || R.countdown > 0)) startWave(R.wave >= 0); };
@@ -740,7 +755,7 @@ const SIEGE = (() => {
   }
   function onVis(){ if (document.hidden && R && !R.over && !R.paused) pause(true); }
   function teardown(){
-    window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('blur', onBlur); document.removeEventListener('visibilitychange', onVis);
+    window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('blur', onBlur); window.removeEventListener('resize', onWinResize); document.removeEventListener('visibilitychange', onVis);
     if (game) { game.destroy(true); game = null; }
     sc = null; R = null; MAP = null;
     if (el.root) el.root.remove(); el = {};
@@ -1103,12 +1118,14 @@ const SIEGE = (() => {
       enemies:[], towers:[], blockers:[], effects:[], later:[], texts:[], nextId:1, sel:null, boss:null, hero:null, rallyUntil:0, keys:{}, keymap:{}, stats:{kills:0, dmg:0, leaked:0}};
     buildDom(); lockLandscape(true);
     try { await loadPhaser(); } catch (e) { el.modal.innerHTML = `<div class="g-card"><h3>Couldn't load the game engine</h3><p>Check your connection once so it can be saved for offline play.</p><div class="g-btns"><button class="btn" id="sDone">Back</button></div></div>`; el.modal.classList.add('on'); document.getElementById('sDone').onclick = teardown; return false; }
+    const box = boxSize(); dpr = pickDpr(box.w, box.h);
     game = new Phaser.Game({
       type: Phaser.AUTO, parent: 'sCanvas', backgroundColor: '#04060c',
-      scale: {mode: Phaser.Scale.RESIZE, width: '100%', height: '100%'},
-      fps: {target: 60}, input: {keyboard: false}, render: {antialias: true},
+      scale: {mode: Phaser.Scale.NONE, width: Math.round(box.w*dpr), height: Math.round(box.h*dpr), zoom: 1/dpr},     // see "Hi-DPI" above
+      fps: {target: 60}, input: {keyboard: false}, render: {antialias: true, roundPixels: false},
       scene: {preload, create, update},
     });
+    window.addEventListener('resize', onWinResize);
     return true;
   }
   return {start, setDebug:on => setDebug(on), _debug:() => ({R, MAP, sc, game, api:{build, sell, upgrade, startWave, pathState, statsOf, spawnEnemy, finish}})};
