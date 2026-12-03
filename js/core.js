@@ -34,6 +34,7 @@ function freshState(){
     cosmetics:['o_default','c_azure','e_none'], style:{outfit:'o_default', color:'c_azure', effect:'e_none'},
     gate:{num:1, lastRun:null, runs:0, clears:0, history:[]},
     siege:freshSiege(),
+    hospital:null,                 // {since, reason} while admitted (see HOSPITAL in data.js)
     history:{}, log:[], lastDay:dayKey(), sound:true,
     quests:[
       q('daily','Drink 8 glasses of water','easy','vit'),
@@ -73,6 +74,8 @@ const MIGRATIONS = {
   },
   // v2 -> v3: Siege mode progress (nothing else changes)
   2: d => { d.siege = Object.assign(freshSiege(), d.siege); d.v = 3; return d; },
+  // v3 -> v4: hospital (nobody starts admitted; the next hit below the line admits)
+  3: d => { d.hospital = null; d.v = 4; return d; },
 };
 function migrate(d){
   if (!d.v) d.v = 1;
@@ -223,14 +226,58 @@ function unaward(xp, gold, stat, text, countQuest=true){
 function damage(n, reason){
   S.hp -= n;
   addLog(`${reason}  −${n} HP`, 'neg');
-  if (S.hp <= 0) return faint();
-  return null;
+  const f = S.hp <= 0 ? faint() : null;
+  admitIfLow(reason);
+  return f;
 }
 function faint(){
   const lostXp = Math.floor(S.xp * .5), lostGold = Math.floor(S.gold * .25);
-  S.xp -= lostXp; S.gold -= lostGold; S.hp = maxHpFor(S.level); S.flags.fainted = true;
+  S.xp -= lostXp; S.gold -= lostGold; S.hp = 1; S.flags.fainted = true;   // you wake up in the hospital
   addLog(`You fainted! Lost ${lostXp} XP and ${lostGold} G`, 'neg');
   return {lostXp, lostGold};
+}
+
+/* ---------- hospital ---------- */
+let pendingHospital = null;   // 'in' | 'out': the UI shows the matching screen once
+const dischargeHp = () => HOSPITAL.dischargeAt(maxHpFor(S.level));
+function admitIfLow(reason){
+  if (S.hospital || S.hp >= HOSPITAL.admitBelow) return false;
+  S.hospital = {since:Date.now(), reason:reason || 'Low HP'};
+  addLog(`Admitted to the hospital (${S.hp} HP)`, 'neg');
+  pendingHospital = 'in';
+  return true;
+}
+function checkDischarge(){
+  if (!S.hospital || S.hp < dischargeHp()) return false;
+  S.hospital = null;
+  addLog(`Discharged from the hospital (${S.hp} HP)`, 'pos');
+  pendingHospital = 'out';
+  return true;
+}
+/* extra HP for real-life work while admitted (0 when not admitted) */
+function hospitalHeal(n){
+  if (!S.hospital || !(n > 0)) return 0;
+  const before = S.hp; S.hp = Math.min(maxHpFor(S.level), S.hp + n);
+  return S.hp - before;
+}
+/* take a hospital heal back when its quest or log is undone; if that drops you under the discharge line you go back in */
+function unheal(n, reason){
+  if (!n) return;
+  S.hp = Math.max(1, S.hp - n);
+  if (!S.hospital && S.hp < dischargeHp()) {
+    S.hospital = {since:Date.now(), reason};
+    addLog(`Back to the hospital (${S.hp} HP)`, 'neg');
+    pendingHospital = 'in';
+  }
+}
+function buyMed(id){
+  const m = HOSPITAL.meds.find(x => x.id === id); if (!m || !S.hospital) return null;
+  const price = priceOf(m.cost); if (S.gold < price) return null;
+  S.gold -= price;
+  const mhp = maxHpFor(S.level), before = S.hp;
+  S.hp = m.heal === 'full' ? mhp : Math.min(mhp, S.hp + m.heal);
+  addLog(`${m.icon} ${m.name}  −${price} G · +${S.hp - before} HP`, '');
+  return {m, price, healed:S.hp - before};
 }
 function rewardFor(q){
   const d = DIFF[q.diff];
@@ -282,12 +329,14 @@ function addRealLog(type, data){
   S.logs.push(entry);
   // stat growth from logs comes from realLifeParts(), so don't also count it as quest training
   award(xp, gold, null, `${def.icon} ${def.name}: ${def.sum(entry)}${entry.pr?' (PR!)':''}`, false);
+  const heal = hospitalHeal(HOSPITAL.logHeal); if (heal) entry.award.heal = heal;
   return entry;
 }
 function deleteRealLog(id){
   const e = S.logs.find(l=>l.id===id); if (!e) return;
   S.logs = S.logs.filter(l=>l.id!==id);
   if (e.award) unaward(e.award.xp, e.award.gold, null, `${LOG_TYPES[e.type].name} log`, false);
+  if (e.award && e.award.heal) unheal(e.award.heal, 'Deleted a log');
 }
 
 /* ---------- day rollover: punish missed dailies, reset ---------- */

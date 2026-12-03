@@ -1,12 +1,27 @@
 /* CHUD Leveling: static game data. Edit these tables to tune or extend the game. */
 
-const SAVE_VERSION = 3;
+const SAVE_VERSION = 4;
 
 const DIFF = {
   easy:  {label:'Easy',   xp:10,  gold:3,  dmg:4},
   normal:{label:'Normal', xp:25,  gold:8,  dmg:7},
   hard:  {label:'Hard',   xp:50,  gold:15, dmg:10},
   epic:  {label:'Epic',   xp:100, gold:35, dmg:14},
+};
+
+/* Hospital: HP under admitBelow locks every tab except those in `open` until HP is back to dischargeAt.
+   Real-life quests and logs heal while admitted; gold buys medicine. Medicine ids are never stored in saves. */
+const HOSPITAL = {
+  admitBelow: 30,
+  dischargeAt: maxHp => Math.round(maxHp * .5),
+  questHeal: {easy:8, normal:12, hard:18, epic:25},   // per quest (or habit +) done while admitted
+  logHeal: 12,                                         // per real-life log while admitted
+  open: ['hospital','quests','log'],                   // tabs you can still use
+  meds: [
+    {id:'bandage', name:'Bandage',   icon:'🩹', heal:15,     cost:40,  desc:'+15 HP'},
+    {id:'tonic',   name:'Medicine',  icon:'💊', heal:40,     cost:100, desc:'+40 HP'},
+    {id:'cure',    name:'Full Cure', icon:'💉', heal:'full', cost:220, desc:'Full HP, discharged at once'},
+  ],
 };
 
 const STAT_KEYS = ['str','vit','int','agi','foc','cha'];

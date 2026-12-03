@@ -14,6 +14,8 @@ const ICONS = {
   sound:'<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
   mute:'<path d="M11 5 6 9H3v6h3l5 4z"/><path d="m16 9 5 6M21 9l-5 6"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
+  hospital:'<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>',
+  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
 };
 const ico = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]||''}</svg>`;
 /* tab id, icon, label, icon colour */
@@ -55,7 +57,8 @@ function closeModal(){
 function queueModal(fn){ if ($('modalBg').classList.contains('show')) modalQueue.push(fn); else fn(); }
 /* run after any state change: save, surface level-ups/achievements, redraw */
 function commit(){
-  checkMilestones(); checkAchievements(); save(); render();
+  checkDischarge(); checkMilestones(); checkAchievements(); save(); render();
+  flushHospital();
   while (pendingUnlocks.length) { const m = pendingUnlocks.shift(); setTimeout(()=>queueModal(()=>showUnlock(m)), 400); }
   if (pendingLevelUp) { const p = pendingLevelUp; pendingLevelUp = null; setTimeout(()=>queueModal(()=>showLevelUp(p.from, p.rank)), 350); }
   while (pendingToasts.length) { const [a,b] = pendingToasts.shift(); setTimeout(()=>{ toast(a,b); sfx.ach(); }, 500); }
@@ -64,12 +67,16 @@ const findQ = id => S.quests.find(q=>q.id===id);
 
 /* ---------- actions (data-act="name" data-id="...") ---------- */
 const ACTIONS = {
-  tab(id){ tab=id; try{localStorage.setItem('chud.tab',id)}catch(e){} render(); window.scrollTo(0,0); },
+  tab(id){
+    if (S.hospital && !HOSPITAL.open.includes(id)) { toast('You are in the hospital', 'Recover first: finish real-life quests or buy medicine.'); sfx.undo(); id = 'hospital'; }
+    tab=id; try{localStorage.setItem('chud.tab',id)}catch(e){} render(); window.scrollTo(0,0);
+  },
   toggle(id, el){
     const q = findQ(id); if (!q) return;
     if (!q.done) {
       const r = rewardFor(q);
       q.done = true; q.award = {xp:r.xp, gold:r.gold};
+      const heal = hospitalHeal(HOSPITAL.questHeal[q.diff]); if (heal) { q.award.heal = heal; setTimeout(()=>floatAt(el, `+${heal} HP`, '#3ddc97'), 250); }
       if (q.type==='daily'){ q.streak++; q.best=Math.max(q.best||0,q.streak); }
       if (q.type==='todo') q.doneAt = Date.now();
       if (q.diff==='epic') S.flags.epic = true;
@@ -88,6 +95,7 @@ const ACTIONS = {
       q.done = false; q.award = null; q.count = Math.max(0,(q.count||0)-1);
       if (q.type==='daily'){ q.streak = Math.max(0,q.streak-1); }
       unaward(a.xp, a.gold, q.stat, q.title);
+      unheal(a.heal, `Undid: ${q.title}`);
       floatAt(el, `−${a.xp} XP`, '#ff5c7a'); sfx.undo();
     }
     commit();
@@ -97,6 +105,7 @@ const ACTIONS = {
     const r = rewardFor(q); q.count=(q.count||0)+1; q.today=(q.today||0)+1;
     if (q.diff==='epic') S.flags.epic = true;
     award(r.xp, r.gold, q.stat, `＋ ${q.title}`);
+    const heal = hospitalHeal(HOSPITAL.questHeal[q.diff]); if (heal) setTimeout(()=>floatAt(el, `+${heal} HP`, '#3ddc97'), 250);
     floatAt(el, `+${r.xp} XP`, '#3ddc97'); sfx.done();
     commit();
   },
@@ -146,6 +155,11 @@ const ACTIONS = {
   gearToggle(id){ if (!equipItem(id)) return; sfx.equip(); applyStyle(); closeModal(); commit(); },
   enterGate(){ startGate(false); },
   playSiege(id){ startSiege(id); },
+  buyMed(id, el){
+    const r = buyMed(id); if (!r) return;
+    floatAt(el, `+${r.healed} HP`, '#3ddc97'); sfx.buy();
+    commit();
+  },
   logDel(id, el){
     if (!el.dataset.sure) { el.dataset.sure = 1; el.textContent = 'Delete?'; el.classList.add('sure'); setTimeout(()=>{ if (el.isConnected){ delete el.dataset.sure; el.textContent='✕'; el.classList.remove('sure'); } }, 2500); return; }
     deleteRealLog(id); commit();
@@ -199,6 +213,8 @@ $('modalBg').addEventListener('click', e=>{ if (e.target.id==='modalBg' && !$('m
 /* ---------- render ---------- */
 const VIEWS = {};
 function render(){
+  if (S.hospital && !HOSPITAL.open.includes(tab)) tab = 'hospital';
+  if (!S.hospital && tab === 'hospital') tab = 'quests';
   renderPlayer(); renderTabs();
   $('view').innerHTML = (VIEWS[tab] || VIEWS.quests)();
 }
@@ -221,13 +237,16 @@ function renderPlayer(){
       <div class="lvl">LEVEL <b>${S.level}</b></div>
       <span class="chip gold" title="Gold"><span class="coin"></span>${S.gold}</span>
       <div class="pchips"><span class="chip fire" title="Days in a row with at least one quest done">🔥 ${streak}</span>
-        ${S.statPoints>0?`<button class="chip pts" data-act="tab" data-id="hero" title="Unspent stat points: spend them on the Hero tab">+${S.statPoints}</button>`:''}</div>
+        ${S.statPoints>0?`<button class="chip pts" data-act="tab" data-id="hero" title="Unspent stat points: spend them on the Hero tab">+${S.statPoints}</button>`:''}
+        ${S.hospital?`<button class="chip hosp" data-act="tab" data-id="hospital" title="In the hospital until ${dischargeHp()} HP">🏥 Hospital</button>`:''}</div>
     </div>`;
 }
 function renderTabs(){
-  $('tabs').innerHTML = TABS.map(([k,i,l,c])=>{
-    const dot = (k==='hero'&&S.statPoints>0) || (k==='gate'&&gateStatus().state==='ready') || (k==='siege'&&siegeReward().state==='ready');
-    return `<button class="tab ${tab===k?'on':''}" data-act="tab" data-id="${k}" style="--tic:${c}" ${tab===k?'aria-current="page"':''}><span class="ti">${ico(i)}</span><span class="tl">${l}</span>${dot?'<span class="dot" aria-label="needs attention"></span>':''}</button>`;
+  const H = S.hospital, list = H ? [['hospital','hospital','Hospital','#ff3d68'], ...TABS] : TABS;
+  $('tabs').innerHTML = list.map(([k,i,l,c])=>{
+    const locked = H && !HOSPITAL.open.includes(k);
+    const dot = !locked && ((k==='hero'&&S.statPoints>0) || (k==='gate'&&gateStatus().state==='ready') || (k==='siege'&&siegeReward().state==='ready'));
+    return `<button class="tab ${tab===k?'on':''} ${locked?'locked':''} ${k==='hospital'?'hosp':''}" data-act="tab" data-id="${k}" style="--tic:${c}" ${tab===k?'aria-current="page"':''} ${locked?`title="Locked while you are in the hospital" aria-label="${l} (locked)"`:''}><span class="ti">${ico(locked?'lock':i)}</span><span class="tl">${l}</span>${dot?'<span class="dot" aria-label="needs attention"></span>':''}</button>`;
   }).join('');
 }
 
@@ -341,7 +360,7 @@ function openLogForm(type){
     const after = computeStats();
     closeModal(); sfx.done();
     const gain = after[def.stat].real - before[def.stat].real;
-    toast(e.pr ? 'New PR!' : 'Logged', `${def.icon} ${def.sum(e)} · +${e.award.xp} XP${gain>0?` · ${st.short} +${gain}`:''}`);
+    toast(e.pr ? 'New PR!' : 'Logged', `${def.icon} ${def.sum(e)} · +${e.award.xp} XP${gain>0?` · ${st.short} +${gain}`:''}${e.award.heal?` · +${e.award.heal} HP`:''}`);
     commit();
   };
 }
@@ -630,7 +649,7 @@ function gateRewards(r){
   return {gold, loot, note};
 }
 function startGate(force){
-  if (!force && gateStatus().state !== 'ready') return;
+  if (S.hospital || (!force && gateStatus().state !== 'ready')) return;
   S.gate.lastRun = dayKey(); S.gate.runs++; save();   // one gate per day, even if the run is abandoned
   const aura = styleOf('effect');
   GATE.start({T:computeStats(), gate:S.gate.num, unlocks:gateUnlocks(), outfit:styleOf('outfit').img, weapon:S.equip.weapon, aura:aura.color||null,
@@ -699,8 +718,57 @@ function siegeEnd(r){
   return {gold, xp, note};
 }
 function startSiege(map){
+  if (S.hospital) return;
   SIEGE.start({map, T:computeStats(), unlocks:gateUnlocks(), outfit:styleOf('outfit').img, weapon:S.equip.weapon,
     onEnd:siegeEnd, onClose:()=>{ applyStyle(); renderSoundBtn(); commit(); }});
+}
+
+/* ---------- hospital (HP under HOSPITAL.admitBelow; see core.js) ---------- */
+VIEWS.hospital = function(){
+  const H = S.hospital; if (!H) return VIEWS.quests();
+  const goal = dischargeHp(), need = Math.max(0, goal - S.hp);
+  const todo = S.quests.filter(q => (q.type==='daily' || q.type==='todo') && !q.done);
+  const habits = S.quests.filter(q => q.type==='habit' && q.pos);
+  const heal = HOSPITAL.questHeal;
+  const meds = HOSPITAL.meds.map(m => { const price = priceOf(m.cost), poor = S.gold < price;
+    return `<div class="med card"><span class="mi">${m.icon}</span><div><b>${m.name}</b><small>${m.desc}</small></div>
+      <button class="btn" data-act="buyMed" data-id="${m.id}" ${poor?'disabled':''}>🪙 ${price}</button></div>`; }).join('');
+  return `<div class="grid2 hospital">
+    <div class="stack">
+      <section class="panel hward">
+        <div class="panel-h"><div><h3>🏥 Hospital</h3><div class="sub">Admitted ${new Date(H.since).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})} · ${esc(H.reason)}</div></div></div>
+        <div class="sysmsg">Your HP fell under ${HOSPITAL.admitBelow}. Gate, Siege, Hero, Shop and Journal stay locked until you are back to <b>${goal} HP</b>.</div>
+        <div class="bar hp hrec"><i style="width:${Math.min(100, S.hp/goal*100)}%"></i><span><b>Recovery</b><em>${S.hp} / ${goal} HP</em></span></div>
+        <p class="muted small">${need} HP to go. While you are admitted, every real-life quest heals you:
+          Easy +${heal.easy}, Normal +${heal.normal}, Hard +${heal.hard}, Epic +${heal.epic} HP. Each activity log heals +${HOSPITAL.logHeal} HP.</p>
+      </section>
+      <section class="panel">
+        <div class="panel-h"><div><h3>Recover through real life</h3><div class="sub">Finish quests here or on the Quests tab</div></div>
+          <button class="btn ghost" data-act="tab" data-id="log">Log activity</button></div>
+        <div class="list">${todo.length ? todo.slice(0,12).map(questCard).join('') : `<div class="empty">Nothing open. Add a quest on the Quests tab, or log an activity.</div>`}</div>
+        ${habits.length ? `<h4 class="slh">Habits</h4><div class="list">${habits.map(questCard).join('')}</div>` : ''}
+      </section>
+    </div>
+    <section class="panel">
+      <div class="panel-h"><div><h3>Pharmacy</h3><div class="sub">Pay to heal faster · you have <b style="color:var(--gold)">🪙 ${S.gold}</b></div></div></div>
+      <div class="meds">${meds}</div>
+      <p class="muted small">Charisma discounts apply here too.</p>
+    </section>
+  </div>`;
+};
+function flushHospital(){
+  const p = pendingHospital; pendingHospital = null; if (!p) return;
+  if (p === 'in') {
+    sfx.hurt();
+    queueModal(()=>openModal(`<h3>🏥 Sent to the hospital</h3>
+      <div class="sysmsg">Your HP dropped to <b>${S.hp}</b>, under ${HOSPITAL.admitBelow}. The rest of the game is locked until you recover to <b>${dischargeHp()} HP</b>.</div>
+      <ul class="small" style="line-height:1.8"><li>Finish real-life quests and log activities: each one heals you.</li><li>Or buy medicine in the hospital pharmacy with gold.</li></ul>
+      <div class="mrow"><button class="btn" data-act="close">Go to the hospital</button></div>`, true));
+  } else {
+    sfx.level();
+    queueModal(()=>openModal(`<h3>Discharged</h3><div class="sysmsg">You are back on your feet with <b>${S.hp} HP</b>. Every part of the game is open again.</div>
+      <div class="mrow"><button class="btn" data-act="close">Back to it</button></div>`));
+  }
 }
 
 /* ---------- journal ---------- */
@@ -807,6 +875,7 @@ function openSettings(){
       <li>Each level gives +1 to all six stats and 1 free point to spend.</li>
       <li>Dailies build streaks: +5% rewards per streak day (max +50%).</li>
       <li>Missed dailies at midnight cost HP. At 0 HP you faint and lose half your current EXP and a quarter of your gold.</li>
+      <li>Under ${HOSPITAL.admitBelow} HP you go to the hospital: only Quests and Log stay open until you heal to half your max HP, through real-life quests or medicine.</li>
       <li>Your save lives on this device. Export it now and then.</li></ul></div>
     <div class="mrow"><button class="btn danger" id="sReset">Reset everything</button><span class="spacer"></span>
       <button class="btn ghost" data-act="close">Close</button><button class="btn" id="sSave">Save</button></div>`);
@@ -862,13 +931,13 @@ function showDailyReport(rep){
     <div class="sysmsg">${rep.gap>1?`You were away for ${rep.gap} days. `:''}You didn't finish ${rep.missed.length} daily quest${rep.missed.length===1?'':'s'}:
       <ul>${rep.missed.map(m=>`<li>${esc(m)}</li>`).join('')}</ul></div>
     <p style="color:var(--hp);font-weight:600">−${rep.dmg} HP</p>
-    ${rep.fainted?`<div class="sysmsg" style="border-color:#6b1f35">💀 You fainted. Lost ${rep.fainted.lostXp} EXP and ${rep.fainted.lostGold} G. HP restored, so get back up.</div>`:''}
+    ${rep.fainted?`<div class="sysmsg" style="border-color:#6b1f35">💀 You fainted. Lost ${rep.fainted.lostXp} EXP and ${rep.fainted.lostGold} G.</div>`:''}
     <p style="color:var(--muted)">A new day has started. Your dailies have reset.</p>
     <div class="mrow"><button class="btn" data-act="close">Start the day</button></div>`, true);
 }
 function showFaint(f){
-  queueModal(()=>openModal(`<h3>You fainted</h3><div class="sysmsg">💀 Your HP hit zero. You lost ${f.lostXp} EXP and ${f.lostGold} G.<br>HP has been restored. Get back up.</div>
-    <div class="mrow"><button class="btn" data-act="close">Get back up</button></div>`, true));
+  queueModal(()=>openModal(`<h3>You fainted</h3><div class="sysmsg">💀 Your HP hit zero. You lost ${f.lostXp} EXP and ${f.lostGold} G.</div>
+    <div class="mrow"><button class="btn" data-act="close">Continue</button></div>`, true));
 }
 
 /* ---------- PWA ---------- */
@@ -896,6 +965,6 @@ applyStyle();
 renderSoundBtn();
 updateInstallBtn();
 render();
-function dayCheck(){ const rep = processDay(); if (rep) { render(); queueModal(()=>showDailyReport(rep)); } }
+function dayCheck(){ const rep = processDay(); if (rep) { render(); queueModal(()=>showDailyReport(rep)); flushHospital(); } }
 dayCheck();
 setInterval(()=>{ if (S.lastDay !== dayKey()) dayCheck(); }, 30000);

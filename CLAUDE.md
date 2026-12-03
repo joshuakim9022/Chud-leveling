@@ -96,11 +96,14 @@ The look follows `art-src/ui-mockup.webp`: dark navy, glowing cyan frames, chamf
 - **Phones** (≤700px): the tab bar becomes a fixed bottom nav and the profile card stacks. Touch targets are at least 44px (`@media (pointer:coarse)` rules, plus `::after` hit-area extenders on the small checkbox and points pill).
 - **Siege HUD sizes**: `layout()` measures `#sHud`/`#sBar`, so bigger chips or bars shrink the map. Check both bars and rails (e.g. 844x390) after changing them.
 
+## Hospital
+Tunables are `HOSPITAL` in data.js. Any `damage()` that leaves HP under `admitBelow` (30) sets `S.hospital = {since, reason}` (save v4). While admitted, `render()` forces the tab into `HOSPITAL.open` (Hospital, Quests, Log), other tabs show a lock, and `startGate`/`startSiege` refuse. Quests and logs done while admitted heal extra HP (`hospitalHeal`), stored as `award.heal` so undoing or deleting takes it back (`unheal`, which re-admits if that drops you under the discharge line). Medicine (`buyMed`) costs gold with the CHA discount. `commit()` runs `checkDischarge()` (HP ≥ `dischargeAt(maxHp)`, half) and `flushHospital()` shows the admit/discharge modal. Fainting at 0 HP still costs EXP and gold but now leaves you at 1 HP in the hospital instead of restoring HP.
+
 ## Shop and gear flow
 The shop only buys. Equipping happens on the Hero tab (slot buttons around the character, or the Inventory list). After a purchase the toast offers "Equip now". Stat comparisons use `statsWith(slot, id)`, which runs the real `computeStats()` with a hypothetical item, so the numbers include the gear cap and match what you get. Cosmetics (outfits, colours, auras) are still chosen in the shop.
 
 ## Deploy
 - Repo: `joshuakim9022/Chud-leveling` (renamed from `ascend`). Commit, then **ask before pushing**.
-- Release: bump `VERSION` in `sw.js` (currently `chud-v8`), add new files to `APP_FILES`, push to `main`; Pages rebuilds in about a minute. Installed copies update on the next online open and reload once.
+- Release: bump `VERSION` in `sw.js` (currently `chud-v9`), add new files to `APP_FILES`, push to `main`; Pages rebuilds in about a minute. Installed copies update on the next online open and reload once.
 - The old address `/ascend/` is a redirect page in the separate `joshuakim9022.github.io` repo (its `main` branch), not in this repo.
 - Commits use GitHub's noreply email (set repo-locally).
